@@ -1,12 +1,14 @@
-"""CELL·KB Stdio MCP Server（供 OpenCode `type: "local"` 直连，零额外依赖）.
+"""CELL·KB Stdio MCP Server v2（供 OpenCode `type: "local"` 直连，防 stdout 污染加固）.
 
-用法示例（opencode.json）：
+OpenCode V2 用法示例（opencode.json）：
 {
   "mcp": {
-    "cell-kb": {
-      "type": "local",
-      "command": ["python", "D:/path/to/battery-kb-kit/mcp_server.py"],
-      "enabled": true
+    "servers": {
+      "cell-kb": {
+        "type": "local",
+        "command": ["python", "D:/path/to/battery-kb-kit/mcp_server.py"],
+        "disabled": false
+      }
     }
   }
 }
@@ -19,7 +21,7 @@ import sys
 
 from config import KB_DIR
 from kb_engine import KnowledgeBaseEngine
-from mcp_core import handle_mcp_message
+from mcp_core import handle_mcp_payload
 
 
 def main() -> None:
@@ -28,6 +30,13 @@ def main() -> None:
         sys.stdin.reconfigure(encoding="utf-8")
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
+    if hasattr(sys.stderr, "reconfigure"):
+        sys.stderr.reconfigure(encoding="utf-8")
+
+    # 保存真实 JSON-RPC 协议输出流，立即将 sys.stdout 重定向至 sys.stderr，
+    # 彻底杜绝任何第三方库或意外 print() 污染 Stdio MCP 管道
+    proto_out = sys.stdout
+    sys.stdout = sys.stderr
 
     kb = KnowledgeBaseEngine(KB_DIR)
 
@@ -43,14 +52,14 @@ def main() -> None:
                 "id": None,
                 "error": {"code": -32700, "message": f"Parse error: {exc}"},
             }
-            sys.stdout.write(json.dumps(err_resp, ensure_ascii=False) + "\n")
-            sys.stdout.flush()
+            proto_out.write(json.dumps(err_resp, ensure_ascii=False) + "\n")
+            proto_out.flush()
             continue
 
-        resp, _ = handle_mcp_message(kb, payload)
+        resp, _ = handle_mcp_payload(kb, payload)
         if resp is not None:
-            sys.stdout.write(json.dumps(resp, ensure_ascii=False) + "\n")
-            sys.stdout.flush()
+            proto_out.write(json.dumps(resp, ensure_ascii=False) + "\n")
+            proto_out.flush()
 
 
 if __name__ == "__main__":

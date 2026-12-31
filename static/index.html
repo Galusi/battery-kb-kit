@@ -10,55 +10,61 @@
 <body>
   <header class="topbar">
     <div class="topbar-left">
-      <button id="btn-toggle-sidebar" class="icon-btn" title="折叠/展开目录树 (B)">☰</button>
+      <button id="btn-toggle-sidebar" class="icon-btn" type="button" title="折叠/展开目录树 (B)" aria-label="折叠或展开目录树">☰</button>
       <div class="brand">
-        <span class="brand-dot"></span>
+        <span class="brand-dot" aria-hidden="true"></span>
         <span class="brand-name">CELL·KB</span>
         <span id="stat-pill" class="stat-pill">加载中…</span>
       </div>
     </div>
 
     <div class="topbar-center">
-      <button id="btn-search-trigger" class="search-trigger" title="全局检索 (Ctrl/Cmd + K)">
-        <span class="search-icon">⌕</span>
+      <button id="btn-search-trigger" class="search-trigger" type="button" title="全局检索 (Ctrl/Cmd + K)" aria-label="打开全局检索">
+        <span class="search-icon" aria-hidden="true">⌕</span>
         <span class="search-placeholder">搜索电芯机理、设计参数、BMS 口径、内部术语…</span>
-        <kbd>⌘K</kbd>
+        <kbd id="search-kbd">⌘K</kbd>
       </button>
     </div>
 
     <div class="topbar-right">
-      <button id="btn-graph-toggle" class="btn btn-subtle" title="打开/关闭知识关系图谱 (G)">◎ 图谱</button>
-      <button id="btn-new-note" class="btn btn-subtle" title="新建内部笔记">+ 新建</button>
-      <button id="btn-organizer" class="btn btn-accent-soft" title="AI 整理箱：支持粘贴碎片或导入 Excel/PDF 编译成结构化笔记">✦ AI 整理箱</button>
-      <button id="btn-edit-toggle" class="btn btn-subtle" title="编辑/预览切换 (E)">✎ 编辑</button>
-      <button id="btn-theme" class="icon-btn" title="切换亮/暗主题">◐</button>
-      <button id="btn-toggle-ai" class="btn btn-primary-soft" title="展开/收起 AI 助手">AI 助手</button>
+      <button id="btn-graph-toggle" class="btn btn-subtle" type="button" title="打开/关闭知识关系图谱 (G)">◎ 图谱</button>
+      <button id="btn-new-note" class="btn btn-subtle" type="button" title="新建内部笔记">+ 新建</button>
+      <button id="btn-organizer" class="btn btn-accent-soft" type="button" title="AI 整理箱：支持粘贴碎片或导入 Excel/PDF 编译成结构化笔记">✦ AI 整理箱</button>
+      <button id="btn-edit-toggle" class="btn btn-subtle" type="button" title="编辑/预览切换 (E)">✎ 编辑</button>
+      <button id="btn-theme" class="icon-btn" type="button" title="切换亮/暗主题" aria-label="切换亮暗主题">◐</button>
+      <button id="btn-toggle-ai" class="btn btn-primary-soft" type="button" title="展开/收起 AI 助手">AI 助手</button>
     </div>
   </header>
 
   <div class="workspace" id="workspace">
     <!-- Left: Vault Navigation Tree -->
-    <aside class="sidebar" id="sidebar">
+    <aside class="sidebar" id="sidebar" aria-label="知识库目录树">
       <div class="sidebar-filter">
-        <input id="tree-filter" type="text" placeholder="快速过滤文件名 / 标签…" autocomplete="off" />
+        <input id="tree-filter" type="text" placeholder="快速过滤文件名 / 标签…" autocomplete="off" aria-label="过滤目录树" />
       </div>
       <div id="tree-container" class="tree-container"></div>
       <div class="sidebar-footer">
         <div class="safety-badge" title="10-internal / 20-projects / 99-inbox 已被 .gitignore 隔离，本地数据不出内网">
-          <span class="safety-dot"></span>
+          <span class="safety-dot" aria-hidden="true"></span>
           <span>内外分层 · 内部笔记仅存本机</span>
         </div>
       </div>
     </aside>
+
+    <!-- Left Resizer -->
+    <div id="resizer-left" class="pane-resizer" role="separator" aria-orientation="vertical" aria-label="拖拽调整目录栏宽度" tabindex="0"></div>
 
     <!-- Center: Document Reader & Split Editor -->
     <main class="main-pane" id="main-pane">
       <div class="doc-toolbar" id="doc-toolbar">
         <div class="breadcrumb" id="breadcrumb">请选择左侧文档</div>
         <div class="doc-actions" id="doc-actions">
-          <button id="btn-create-companion" class="btn btn-accent-soft hidden" title="在 10-internal/ 创建与当前公开原理配套的内部补充笔记，避免直接修改公开文档导致 git pull 冲突">+ 建内部补充</button>
+          <button id="btn-create-companion" class="btn btn-accent-soft hidden" type="button" title="在 10-internal/ 创建与当前公开原理配套的内部补充笔记，避免直接修改公开文档导致 git pull 冲突">+ 建内部补充</button>
+          <button id="btn-doc-history" class="btn btn-subtle btn-compact hidden" type="button" title="查看并恢复当前内部笔记的本地历史快照">↺ 历史 (0)</button>
+          <button id="btn-doc-rename" class="btn btn-subtle btn-compact hidden" type="button" title="重命名笔记或移动所属内部目录（自动更新双链引用）">⇄ 重命名/移动</button>
+          <button id="btn-doc-delete" class="btn btn-danger-soft btn-compact hidden" type="button" title="移入本地回收站 kb/.trash/">🗑 回收站</button>
           <span id="dirty-indicator" class="dirty-pill hidden">未保存</span>
-          <button id="btn-save-doc" class="btn btn-primary hidden" title="保存 (Ctrl/Cmd + S)">保存</button>
+          <button id="btn-save-doc" class="btn btn-primary hidden" type="button" title="保存 (Ctrl/Cmd + S)">保存</button>
         </div>
       </div>
 
@@ -72,7 +78,7 @@
             <div id="backlinks-list" class="backlinks-list"></div>
           </section>
         </article>
-        <aside class="toc-rail" id="toc-rail">
+        <aside class="toc-rail" id="toc-rail" aria-label="本页大纲">
           <div class="toc-title">本页大纲</div>
           <nav id="toc-list" class="toc-list"></nav>
         </aside>
@@ -87,8 +93,8 @@
             <span class="graph-hint">拖拽节点 · 滚轮缩放 · 单击节点直接跳转阅读</span>
           </div>
           <div class="graph-controls">
-            <button id="btn-graph-reset" class="btn btn-subtle">重置视图</button>
-            <button id="btn-graph-close" class="btn btn-primary-soft">返回阅读</button>
+            <button id="btn-graph-reset" class="btn btn-subtle" type="button">重置视图</button>
+            <button id="btn-graph-close" class="btn btn-primary-soft" type="button">返回阅读</button>
           </div>
         </div>
         <canvas id="graph-canvas"></canvas>
@@ -99,33 +105,37 @@
       <div class="editor-layout hidden" id="editor-view">
         <div class="editor-pane">
           <div class="pane-label">
-            <span>Markdown 源码（支持 [[双链]] / $LaTeX$ / Mermaid · Tab 缩进 · Ctrl+S 保存）</span>
+            <span>Markdown 源码（支持 [[双链]] / $LaTeX$ / Mermaid · Ctrl+V 贴图 · Tab 缩进 · Ctrl+S 保存）</span>
           </div>
           <div id="public-edit-warn" class="public-edit-warn hidden">
             提示：当前为 <code>00-public/</code> 公开原理骨架（随 <code>git pull</code> 单向更新）。建议点右上角「+ 建内部补充」将公司内部口径记在 <code>10-internal/</code>，避免后续拉取冲突。
           </div>
-          <textarea id="editor-textarea" spellcheck="false"></textarea>
+          <textarea id="editor-textarea" spellcheck="false" aria-label="Markdown 编辑器"></textarea>
         </div>
         <div class="preview-pane">
-          <div class="pane-label">实时预览</div>
+          <div class="pane-label">实时预览（与编辑区同步滚动）</div>
           <div id="editor-preview" class="markdown-body"></div>
         </div>
       </div>
     </main>
 
+    <!-- Right Resizer -->
+    <div id="resizer-right" class="pane-resizer" role="separator" aria-orientation="vertical" aria-label="拖拽调整 AI 助手栏宽度" tabindex="0"></div>
+
     <!-- Right: Streaming AI Assistant -->
-    <aside class="ai-pane" id="ai-pane">
+    <aside class="ai-pane" id="ai-pane" aria-label="公司大模型助手">
       <div class="ai-header">
         <div class="ai-title-row">
           <span class="ai-title">✦ 公司大模型助手</span>
-          <button id="btn-test-llm" class="btn-mini" title="测试与 .env 中大模型接口的连通性">测连通</button>
-          <button id="btn-clear-chat" class="btn-mini" title="清空当前对话">清空</button>
+          <button id="btn-test-llm" class="btn-mini" type="button" title="测试与 .env 中大模型接口的连通性">测连通</button>
+          <button id="btn-clear-chat" class="btn-mini" type="button" title="清空当前对话与本地会话记录">清空</button>
         </div>
         <div class="ai-status-row">
           <span id="llm-status-badge" class="llm-badge warn">检查中…</span>
           <div class="mode-switch" role="group" aria-label="问答范围">
-            <button class="mode-btn active" data-mode="kb" title="先检索 INDEX.md 自动挑选最相关笔记再作答">全库路由</button>
-            <button class="mode-btn" data-mode="doc" title="聚焦当前打开的这一篇笔记深入问答">单篇伴读</button>
+            <button class="mode-btn active" type="button" data-mode="kb" title="先由 AI 路由 INDEX.md 自动挑选最相关笔记再作答">AI 路由</button>
+            <button class="mode-btn" type="button" data-mode="bm25" title="本地 BM25 关键词极速检索，0 路由延迟">极速检索</button>
+            <button class="mode-btn" type="button" data-mode="doc" title="聚焦当前打开的这一篇笔记深入伴读">单篇伴读</button>
           </div>
         </div>
       </div>
@@ -133,20 +143,27 @@
       <div id="chat-messages" class="chat-messages">
         <div class="chat-welcome">
           <p><strong>流式知识库问答已就绪</strong></p>
-          <p>在根目录复制 <code>.env.example</code> 为 <code>.env</code> 并填入公司大模型接口后，即可在此流式提问。</p>
+          <p>在根目录复制 <code>.env.example</code> 为 <code>.env</code> 并填入公司大模型接口后，即可在此流式提问；也可在正文划选任意段落点击「✦ 针对选中内容问 AI」。</p>
           <div class="quick-prompts">
-            <button class="chip" data-prompt="总结当前文档的核心物理公式、典型参数范围与工程权衡边界">总结公式与边界</button>
-            <button class="chip" data-prompt="结合当前文档，列出我应该向公司内部确认并补充到内部区的 5 个关键业务口径问题">列出待补内部口径</button>
-            <button class="chip" data-prompt="压实密度、面密度、孔隙率和 NP 比之间如何相互耦合影响快充与析锂风险？">多因子耦合问答</button>
-            <button class="chip" data-prompt="向 BMS 传递电芯参数表时，核心需要哪些测试曲线、矩阵数据及边界条件？">BMS 参数表梳理</button>
+            <button class="chip" type="button" data-prompt="总结当前文档的核心物理公式、典型参数范围与工程权衡边界">总结公式与边界</button>
+            <button class="chip" type="button" data-prompt="结合当前文档，列出我应该向公司内部确认并补充到内部区的 5 个关键业务口径问题">列出待补内部口径</button>
+            <button class="chip" type="button" data-prompt="压实密度、面密度、孔隙率和 NP 比之间如何相互耦合影响快充与析锂风险？">多因子耦合问答</button>
+            <button class="chip" type="button" data-prompt="向 BMS 传递电芯参数表时，核心需要哪些测试曲线、矩阵数据及边界条件？">BMS 参数表梳理</button>
           </div>
         </div>
       </div>
 
       <form id="chat-form" class="chat-input-box">
-        <textarea id="chat-input" rows="3" placeholder="输入问题（Enter 发送，Shift+Enter 换行）…"></textarea>
+        <div id="chat-quote-bar" class="chat-quote-bar hidden">
+          <div class="chat-quote-content">
+            <span class="chat-quote-label">引用选段</span>
+            <span id="chat-quote-text" class="chat-quote-text"></span>
+          </div>
+          <button type="button" id="btn-clear-quote" class="icon-btn btn-quote-close" aria-label="移除引用选段" title="移除引用选段">✕</button>
+        </div>
+        <textarea id="chat-input" rows="3" placeholder="输入问题（Enter 发送，Shift+Enter 换行）…" aria-label="向 AI 助手提问"></textarea>
         <div class="chat-input-actions">
-          <span id="chat-hint" class="chat-hint">模式：全库索引路由（自动引用来源）</span>
+          <span id="chat-hint" class="chat-hint">模式：AI 索引路由（自动引用来源）</span>
           <div class="chat-btns">
             <button type="button" id="btn-stop-stream" class="btn btn-danger-soft hidden">停止</button>
             <button type="submit" id="btn-send-chat" class="btn btn-primary">发送 ↵</button>
@@ -156,16 +173,19 @@
     </aside>
   </div>
 
-  <!-- Search Modal (Cmd+K) -->
-  <div class="modal-backdrop hidden" id="search-modal">
+  <!-- Floating Text Selection Ask-AI Pill -->
+  <button id="selection-ai-pill" class="selection-ai-pill hidden" type="button" aria-label="针对选中内容问 AI">✦ 针对选中内容问 AI</button>
+
+  <!-- Search Modal (Cmd/Ctrl+K) -->
+  <div class="modal-backdrop hidden" id="search-modal" role="dialog" aria-modal="true" aria-label="全局检索">
     <div class="modal search-modal-box">
       <div class="search-modal-head">
-        <span class="search-icon">⌕</span>
-        <input id="search-modal-input" type="text" placeholder="输入关键词、缩写（如 NP比 / HPPC / EIS / 析锂 / K值）…" autocomplete="off" />
+        <span class="search-icon" aria-hidden="true">⌕</span>
+        <input id="search-modal-input" type="text" placeholder="输入关键词、缩写（如 NP比 / HPPC / EIS / 析锂 / K值）…" autocomplete="off" aria-label="搜索关键词" />
         <div class="scope-tabs" id="search-scope-tabs">
-          <button class="scope-tab active" data-scope="all">全部</button>
-          <button class="scope-tab" data-scope="public">公开机理</button>
-          <button class="scope-tab" data-scope="internal">内部业务</button>
+          <button class="scope-tab active" type="button" data-scope="all">全部</button>
+          <button class="scope-tab" type="button" data-scope="public">公开机理</button>
+          <button class="scope-tab" type="button" data-scope="internal">内部业务</button>
         </div>
       </div>
       <div id="search-results" class="search-results"></div>
@@ -173,11 +193,11 @@
   </div>
 
   <!-- New Note Modal -->
-  <div class="modal-backdrop hidden" id="new-note-modal">
+  <div class="modal-backdrop hidden" id="new-note-modal" role="dialog" aria-modal="true" aria-labelledby="new-note-modal-title">
     <div class="modal form-modal-box">
       <div class="modal-header">
-        <h3>新建内部知识笔记</h3>
-        <button class="icon-btn modal-close" data-close="new-note-modal">✕</button>
+        <h3 id="new-note-modal-title">新建内部知识笔记</h3>
+        <button class="icon-btn modal-close" type="button" data-close="new-note-modal" aria-label="关闭弹窗">✕</button>
       </div>
       <form id="new-note-form" class="modal-body">
         <label>
@@ -216,12 +236,70 @@
     </div>
   </div>
 
+  <!-- Rename / Move Note Modal -->
+  <div class="modal-backdrop hidden" id="rename-modal" role="dialog" aria-modal="true" aria-labelledby="rename-modal-title">
+    <div class="modal form-modal-box">
+      <div class="modal-header">
+        <h3 id="rename-modal-title">重命名 / 移动内部笔记</h3>
+        <button class="icon-btn modal-close" type="button" data-close="rename-modal" aria-label="关闭弹窗">✕</button>
+      </div>
+      <form id="rename-form" class="modal-body">
+        <div class="modal-hint-box">
+          当前路径：<code id="rename-current-path"></code>（保存后将自动同步更新全库 <code>[[双链]]</code> 引用）
+        </div>
+        <label>
+          <span>目标内部目录</span>
+          <select id="rename-folder">
+            <option value="10-internal">10-internal · 内部业务沉淀</option>
+            <option value="20-projects">20-projects · 项目与课题档案</option>
+            <option value="99-inbox">99-inbox · 收件箱 / 临时碎片</option>
+          </select>
+        </label>
+        <label>
+          <span>新笔记标题（同时作为文件名）</span>
+          <input id="rename-title" type="text" required placeholder="输入新标题" />
+        </label>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-subtle modal-close" data-close="rename-modal">取消</button>
+          <button type="submit" class="btn btn-primary">确认重命名并更新双链</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Local Snapshot History Modal -->
+  <div class="modal-backdrop hidden" id="history-modal" role="dialog" aria-modal="true" aria-labelledby="history-modal-title">
+    <div class="modal history-modal-box">
+      <div class="modal-header">
+        <h3 id="history-modal-title">↺ 本地历史版本</h3>
+        <button class="icon-btn modal-close" type="button" data-close="history-modal" aria-label="关闭弹窗">✕</button>
+      </div>
+      <div class="history-grid">
+        <div class="history-list-col">
+          <div class="history-col-label">快照时间线</div>
+          <div id="history-list" class="history-list"></div>
+        </div>
+        <div class="history-preview-col">
+          <div class="history-col-label">
+            <span id="history-preview-meta">请选择左侧版本查看快照内容</span>
+          </div>
+          <pre id="history-preview-code" class="history-preview-code">请选择左侧历史快照…</pre>
+        </div>
+      </div>
+      <div class="modal-footer history-footer">
+        <span class="org-status">恢复前会自动为当前版本留存一份快照，可随时再次回退</span>
+        <button type="button" class="btn btn-subtle modal-close" data-close="history-modal">关闭</button>
+        <button type="button" id="btn-restore-snapshot" class="btn btn-primary" disabled>恢复此版本</button>
+      </div>
+    </div>
+  </div>
+
   <!-- AI Organizer Modal (LLM Wiki) -->
-  <div class="modal-backdrop hidden" id="organizer-modal">
+  <div class="modal-backdrop hidden" id="organizer-modal" role="dialog" aria-modal="true" aria-labelledby="organizer-modal-title">
     <div class="modal organizer-modal-box">
       <div class="modal-header">
-        <h3>✦ AI 整理箱（LLM Wiki 碎片编译）</h3>
-        <button class="icon-btn modal-close" data-close="organizer-modal">✕</button>
+        <h3 id="organizer-modal-title">✦ AI 整理箱（LLM Wiki 碎片编译）</h3>
+        <button class="icon-btn modal-close" type="button" data-close="organizer-modal" aria-label="关闭弹窗">✕</button>
       </div>
       <div class="organizer-grid">
         <div class="organizer-col">
@@ -234,13 +312,13 @@
           </div>
           <textarea id="org-raw-input" rows="12" placeholder="直接粘贴会议纪要/内部规则，或点右上角导入 .xlsx / .pdf（如 BMS 参数表、测试规范），大模型会保留关键细节并自动编织 [[双链]]…"></textarea>
           <div class="org-controls">
-            <select id="org-folder">
+            <select id="org-folder" aria-label="选择归档目录">
               <option value="10-internal">存入 10-internal/</option>
               <option value="20-projects">存入 20-projects/</option>
               <option value="99-inbox">存入 99-inbox/</option>
             </select>
-            <input id="org-filename" type="text" placeholder="保存文件名（如：某次评审口径记录）" />
-            <button id="btn-run-organize" class="btn btn-primary">✦ 流式编译整理</button>
+            <input id="org-filename" type="text" placeholder="保存文件名（如：某次评审口径记录）" aria-label="保存文件名" />
+            <button id="btn-run-organize" class="btn btn-primary" type="button">✦ 流式编译整理</button>
           </div>
         </div>
         <div class="organizer-col">
@@ -248,16 +326,24 @@
             <span>2. 编译结果（可手动微调，确认后一键落盘）</span>
             <textarea id="org-output" rows="14" placeholder="点击左侧「流式编译整理」后，标准 Markdown 卡片将实时生成在这里…"></textarea>
           </label>
+          <div id="org-conflict-bar" class="org-conflict-bar hidden">
+            <div class="org-conflict-msg" id="org-conflict-msg">目标文件已存在，请选择写入方式：</div>
+            <div class="org-conflict-actions">
+              <button type="button" id="btn-org-append" class="btn btn-accent-soft btn-compact">追加到现有笔记末尾（推荐）</button>
+              <button type="button" id="btn-org-overwrite" class="btn btn-danger-soft btn-compact">覆盖原笔记（旧版自动存历史）</button>
+              <button type="button" id="btn-org-cancel-conflict" class="btn btn-subtle btn-compact">取消改名</button>
+            </div>
+          </div>
           <div class="modal-footer">
             <span id="org-status" class="org-status"></span>
-            <button id="btn-save-organized" class="btn btn-primary" disabled>写入知识库</button>
+            <button id="btn-save-organized" class="btn btn-primary" type="button" disabled>写入知识库</button>
           </div>
         </div>
       </div>
     </div>
   </div>
 
-  <div id="toast" class="toast hidden"></div>
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
   <script src="/vendor/marked.min.js"></script>
   <script src="/vendor/katex/katex.min.js"></script>

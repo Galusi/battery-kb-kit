@@ -1,4 +1,4 @@
-"""知识库核心引擎：Markdown 解析、目录树、[[双链]]、反向链接、全文检索与自动 INDEX.md."""
+"""知识库核心引擎 v2：Markdown 解析、增量缓存、原子写、历史快照、双链重构与智能章节截取."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import re
 import shutil
 import threading
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -17,12 +17,12 @@ FRONTMATTER_RE = re.compile(r"^---\s*\n(.*?)\n---\s*\n?", re.DOTALL)
 FENCED_CODE_RE = re.compile(r"```[\s\S]*?```")
 INLINE_CODE_RE = re.compile(r"`[^`\n]+`")
 TOKEN_RE = re.compile(r"[A-Za-z0-9_.\-/]+|[\u4e00-\u9fff]")
+SAFE_SNAP_ID_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 
-
-def _extract_wikilinks(body: str) -> List[str]:
-    stripped = FENCED_CODE_RE.sub("", body)
-    stripped = INLINE_CODE_RE.sub("", stripped)
-    return [m.group(1).strip() for m in WIKILINK_RE.finditer(stripped)]
+# 用于在不破坏代码块的前提下精确替换 [[双链]]
+CODE_OR_WIKILINK_RE = re.compile(
+    r"(```[\s\S]*?```|`[^`\n]+`|\[\[([^\]|#]+)((?:#[^\]|]+)?(?:\|[^\]]+)?)\]\])"
+)
 
 SECTION_META = {
     "00-public": {"label": "通用电芯原理", "scope": "public", "order": 1},
@@ -30,6 +30,83 @@ SECTION_META = {
     "20-projects": {"label": "课题与流程专题", "scope": "internal", "order": 3},
     "99-inbox": {"label": "收件箱 / 碎片", "scope": "internal", "order": 4},
 }
+
+INTERNAL_SECTIONS = frozenset({"10-internal", "20-projects", "99-inbox"})
+ALLOWED_ASSET_EXTS = frozenset({".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg"})
+MAX_ASSET_BYTES = 10 * 1024 * 1024
+MAX_HISTORY_SNAPSHOTS = 20
+
+PUBLIC_READONLY_MSG = (
+    "公开原理骨架默认只读保护，建议点击「+ 建内部补充」在 10-internal/ 记录内部口径。"
+)
+
+
+def _yaml_quote(s: str) -> str:
+    """严格序列化 YAML 双引号标量，转义反斜杠与双引号并将换行替换为空格."""
+    cleaned = (
+        str(s or "")
+        .replace("\r\n", " ")
+        .replace("\n", " ")
+        .replace("\r", " ")
+        .replace("\\", "\\\\")
+        .replace('"', '\\"')
+    )
+    return f'"{cleaned}"'
+
+
+def _yaml_unquote(val: str) -> str:
+    s = val.strip()
+    if len(s) >= 2 and s[0] == '"' and s[-1] == '"':
+        inner = s[1:-1]
+        return re.sub(r'\\(["\\])', r"\1", inner)
+    if len(s) >= 2 and s[0] == "'" and s[-1] == "'":
+        return s[1:-1].replace("''", "'")
+    return s
+
+
+def _split_yaml_inline_list(inner: str) -> List[str]:
+    """支持含引号与转义字符的 YAML 行内数组切分."""
+    items: List[str] = []
+    buf: List[str] = []
+    in_quote: Optional[str] = None
+    escaped = False
+
+    for ch in inner:
+        if escaped:
+            buf.append(ch)
+            escaped = False
+            continue
+        if in_quote == '"' and ch == "\\":
+            buf.append(ch)
+            escaped = True
+            continue
+        if in_quote is not None:
+            buf.append(ch)
+            if ch == in_quote:
+                in_quote = None
+            continue
+        if ch in ('"', "'"):
+            in_quote = ch
+            buf.append(ch)
+            continue
+        if ch == ",":
+            token = "".join(buf).strip()
+            if token:
+                items.append(_yaml_unquote(token))
+            buf = []
+            continue
+        buf.append(ch)
+
+    tail = "".join(buf).strip()
+    if tail:
+        items.append(_yaml_unquote(tail))
+    return items
+
+
+def _extract_wikilinks(body: str) -> List[str]:
+    stripped = FENCED_CODE_RE.sub("", body)
+    stripped = INLINE_CODE_RE.sub("", stripped)
+    return [m.group(1).strip() for m in WIKILINK_RE.finditer(stripped)]
 
 
 def parse_frontmatter(raw: str) -> Tuple[Dict[str, Any], str]:
@@ -47,7 +124,7 @@ def parse_frontmatter(raw: str) -> Tuple[Dict[str, Any], str]:
             continue
         if line.startswith("  - ") or line.startswith("- "):
             if current_key is not None:
-                item = line.split("- ", 1)[1].strip().strip('"').strip("'")
+                item = _yaml_unquote(line.split("- ", 1)[1])
                 if not isinstance(meta.get(current_key), list):
                     meta[current_key] = []
                 meta[current_key].append(item)
@@ -61,16 +138,9 @@ def parse_frontmatter(raw: str) -> Tuple[Dict[str, Any], str]:
                 meta[key] = []
             elif val.startswith("[") and val.endswith("]"):
                 inner = val[1:-1].strip()
-                if not inner:
-                    meta[key] = []
-                else:
-                    meta[key] = [
-                        part.strip().strip('"').strip("'")
-                        for part in inner.split(",")
-                        if part.strip()
-                    ]
+                meta[key] = _split_yaml_inline_list(inner) if inner else []
             else:
-                meta[key] = val.strip('"').strip("'")
+                meta[key] = _yaml_unquote(val)
     return meta, body
 
 
@@ -96,6 +166,27 @@ def _tokenize(text: str) -> List[str]:
     return tokens
 
 
+def _format_snap_time(snap_id: str, fallback_mtime: float) -> str:
+    m = re.match(r"^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})", snap_id)
+    if m:
+        y, mo, d, h, mi, s = m.groups()
+        return f"{y}-{mo}-{d} {h}:{mi}:{s}"
+    return datetime.fromtimestamp(fallback_mtime).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _is_internal_rel(rel_path: str) -> bool:
+    section = rel_path.split("/", 1)[0] if "/" in rel_path else ""
+    return section in INTERNAL_SECTIONS
+
+
+def _is_public_rel(rel_path: str) -> bool:
+    return rel_path == "00-public" or rel_path.startswith("00-public/")
+
+
+def _has_hidden_part(rel_path: str) -> bool:
+    return any(part.startswith(".") for part in rel_path.split("/") if part)
+
+
 @dataclass
 class DocRecord:
     rel_path: str  # posix relative path under kb/, e.g. 00-public/01-材料/xxx.md
@@ -118,6 +209,8 @@ class KnowledgeBaseEngine:
         self.kb_dir = kb_dir.resolve()
         self._lock = threading.RLock()
         self._last_index_text: str = ""
+        self._mtime_cache: Dict[str, int] = {}
+        self._initialized: bool = False
         self.docs: Dict[str, DocRecord] = {}
         self.lookup_map: Dict[str, str] = {}  # lower(stem|title|alias|rel_path) -> rel_path
         self.backlinks: Dict[str, List[Dict[str, str]]] = {}
@@ -182,6 +275,8 @@ class KnowledgeBaseEngine:
 
     def _safe_path(self, rel_path: str) -> Path:
         clean = rel_path.strip().replace("\\", "/").lstrip("/")
+        if not clean:
+            raise ValueError("路径不能为空")
         if not clean.endswith(".md"):
             clean += ".md"
         target = (self.kb_dir / clean).resolve()
@@ -189,66 +284,124 @@ class KnowledgeBaseEngine:
             raise ValueError("非法路径：禁止越界访问知识库外部目录")
         return target
 
-    def refresh(self) -> None:
-        with self._lock:
-            self._refresh_locked()
+    @staticmethod
+    def _atomic_write_text(target: Path, content: str) -> None:
+        """跨进程/多线程安全原子写，避免 Windows 并发写 [WinError 32]."""
+        target.parent.mkdir(parents=True, exist_ok=True)
+        tmp_path = target.parent / f".{target.name}.{os.getpid()}.{threading.get_ident()}.tmp"
+        try:
+            tmp_path.write_text(content, encoding="utf-8")
+            os.replace(tmp_path, target)
+        except Exception:
+            try:
+                tmp_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+            raise
 
-    def _refresh_locked(self) -> None:
+    @staticmethod
+    def _atomic_write_bytes(target: Path, data: bytes) -> None:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        tmp_path = target.parent / f".{target.name}.{os.getpid()}.{threading.get_ident()}.tmp"
+        try:
+            tmp_path.write_bytes(data)
+            os.replace(tmp_path, target)
+        except Exception:
+            try:
+                tmp_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+            raise
+
+    def _scan_md_mtimes(self) -> Dict[str, Tuple[Path, int]]:
+        """遍历知识库 .md 文件并跳过所有以 '.' 开头的隐藏目录与隐藏文件."""
+        found: Dict[str, Tuple[Path, int]] = {}
+        for root, dirnames, filenames in os.walk(self.kb_dir):
+            # 原地裁剪隐藏目录（.history, .trash, .git 等），避免深入扫描历史快照
+            dirnames[:] = sorted(d for d in dirnames if not d.startswith("."))
+            root_path = Path(root)
+            for fname in sorted(filenames):
+                if fname.startswith(".") or not fname.endswith(".md"):
+                    continue
+                md_path = root_path / fname
+                rel = md_path.relative_to(self.kb_dir).as_posix()
+                if rel == "INDEX.md" or _has_hidden_part(rel):
+                    continue
+                try:
+                    mtime_ns = md_path.stat().st_mtime_ns
+                except OSError:
+                    continue
+                found[rel] = (md_path, mtime_ns)
+        return found
+
+    def _parse_doc_file(self, rel: str, md_path: Path) -> DocRecord:
+        raw = md_path.read_text(encoding="utf-8", errors="replace")
+        meta, body = parse_frontmatter(raw)
+        title = _extract_title(md_path, meta, body)
+        section = rel.split("/", 1)[0] if "/" in rel else "root"
+        scope = "public" if section == "00-public" else "internal"
+        summary = str(meta.get("summary", "") or "").strip()
+        if not summary:
+            for line in body.splitlines():
+                s = line.strip()
+                if s and not s.startswith(("#", ">", "|", "-", "```", "<!--")):
+                    summary = s[:90]
+                    break
+        tags = meta.get("tags", [])
+        if isinstance(tags, str):
+            tags = [tags]
+        aliases = meta.get("aliases", [])
+        if isinstance(aliases, str):
+            aliases = [aliases]
+        updated = str(meta.get("updated", "") or "")
+        out_links = _extract_wikilinks(body)
+
+        return DocRecord(
+            rel_path=rel,
+            stem=md_path.stem,
+            title=title,
+            section=section,
+            scope=scope,
+            summary=summary,
+            tags=[str(t) for t in tags],
+            aliases=[str(a) for a in aliases],
+            updated=updated,
+            raw=raw,
+            body=body,
+            meta=meta,
+            out_links=out_links,
+        )
+
+    def refresh(self) -> bool:
+        """增量刷新索引；若磁盘无任何变更则 O(1) 返回 False，有变更时返回 True."""
+        with self._lock:
+            return self._refresh_locked()
+
+    def _refresh_locked(self) -> bool:
+        scanned = self._scan_md_mtimes()
+        current_mtimes = {rel: info[1] for rel, info in scanned.items()}
+
+        if self._initialized and current_mtimes == self._mtime_cache:
+            return False
+
         docs: Dict[str, DocRecord] = {}
         lookup: Dict[str, str] = {}
 
-        for md_path in sorted(self.kb_dir.rglob("*.md")):
-            rel = md_path.relative_to(self.kb_dir).as_posix()
-            if rel == "INDEX.md":
-                continue
-            if any(part.startswith(".") for part in md_path.relative_to(self.kb_dir).parts):
-                continue
-
-            raw = md_path.read_text(encoding="utf-8", errors="replace")
-            meta, body = parse_frontmatter(raw)
-            title = _extract_title(md_path, meta, body)
-            section = rel.split("/", 1)[0] if "/" in rel else "root"
-            scope = "public" if section == "00-public" else "internal"
-            summary = str(meta.get("summary", "") or "").strip()
-            if not summary:
-                # 从正文第一句非标题非引用文本摘取摘要
-                for line in body.splitlines():
-                    s = line.strip()
-                    if s and not s.startswith(("#", ">", "|", "-", "```", "<!--")):
-                        summary = s[:90]
-                        break
-            tags = meta.get("tags", [])
-            if isinstance(tags, str):
-                tags = [tags]
-            aliases = meta.get("aliases", [])
-            if isinstance(aliases, str):
-                aliases = [aliases]
-            updated = str(meta.get("updated", "") or "")
-            out_links = _extract_wikilinks(body)
-
-            rec = DocRecord(
-                rel_path=rel,
-                stem=md_path.stem,
-                title=title,
-                section=section,
-                scope=scope,
-                summary=summary,
-                tags=[str(t) for t in tags],
-                aliases=[str(a) for a in aliases],
-                updated=updated,
-                raw=raw,
-                body=body,
-                meta=meta,
-                out_links=out_links,
-            )
+        for rel in sorted(scanned.keys()):
+            md_path, mtime_ns = scanned[rel]
+            cached_mtime = self._mtime_cache.get(rel)
+            if cached_mtime == mtime_ns and rel in self.docs:
+                rec = self.docs[rel]
+            else:
+                rec = self._parse_doc_file(rel, md_path)
             docs[rel] = rec
 
             # 构建双链名称索引（优先精确 stem，再 title / alias / 无后缀路径）
             keys = [
                 rel.lower(),
                 rel[:-3].lower(),
-                md_path.stem.lower(),
-                title.lower(),
+                rec.stem.lower(),
+                rec.title.lower(),
             ] + [a.lower() for a in rec.aliases]
             for k in keys:
                 if k and k not in lookup:
@@ -274,7 +427,10 @@ class KnowledgeBaseEngine:
         self.docs = docs
         self.lookup_map = lookup
         self.backlinks = backlinks
+        self._mtime_cache = current_mtimes
+        self._initialized = True
         self._write_index_file()
+        return True
 
     def _write_index_file(self) -> None:
         """自动生成精简版 INDEX.md，供公司大模型两段式全库路由使用."""
@@ -305,16 +461,117 @@ class KnowledgeBaseEngine:
 
         content = "\n".join(lines)
         idx_path = self.kb_dir / "INDEX.md"
-        # 仅在索引内容实际变化时才原子写入，避免频繁触发磁盘 I/O 与 Windows 并发锁冲突
         if content == self._last_index_text and idx_path.exists():
             return
         self._last_index_text = content
-        tmp_path = self.kb_dir / ".INDEX.md.tmp"
         try:
-            tmp_path.write_text(content, encoding="utf-8")
-            os.replace(tmp_path, idx_path)
+            self._atomic_write_text(idx_path, content)
         except OSError:
             idx_path.write_text(content, encoding="utf-8")
+
+    # ---------------------- 历史快照 (.history) ----------------------
+    def _history_dir(self, rel_path: str) -> Path:
+        target = self._safe_path(rel_path)
+        normalized_rel = target.relative_to(self.kb_dir).as_posix()
+        hist_root = (self.kb_dir / ".history").resolve()
+        hist_dir = (hist_root / normalized_rel).resolve()
+        if not hist_dir.is_relative_to(hist_root):
+            raise ValueError("非法历史快照路径")
+        return hist_dir
+
+    def _save_history_snapshot(
+        self, rel_path: str, old_content: str, new_content: Optional[str] = None
+    ) -> Optional[str]:
+        if not _is_internal_rel(rel_path):
+            return None
+        if new_content is not None and old_content == new_content:
+            return None
+
+        hist_dir = self._history_dir(rel_path)
+        hist_dir.mkdir(parents=True, exist_ok=True)
+
+        ts = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+        snap_path = hist_dir / f"{ts}.md"
+        suffix = 1
+        while snap_path.exists():
+            snap_path = hist_dir / f"{ts}-{suffix}.md"
+            suffix += 1
+
+        self._atomic_write_text(snap_path, old_content)
+
+        # 保留最近 MAX_HISTORY_SNAPSHOTS 个快照，自动清理最旧快照
+        snaps = sorted(hist_dir.glob("*.md"), key=lambda p: p.name, reverse=True)
+        for stale in snaps[MAX_HISTORY_SNAPSHOTS:]:
+            try:
+                stale.unlink(missing_ok=True)
+            except OSError:
+                pass
+        return snap_path.stem
+
+    def _list_history_locked(self, rel_path: str) -> List[Dict[str, Any]]:
+        try:
+            hist_dir = self._history_dir(rel_path)
+        except ValueError:
+            return []
+        if not hist_dir.is_dir():
+            return []
+        items: List[Dict[str, Any]] = []
+        for snap_path in sorted(hist_dir.glob("*.md"), key=lambda p: p.name, reverse=True):
+            try:
+                st = snap_path.stat()
+            except OSError:
+                continue
+            items.append(
+                {
+                    "id": snap_path.stem,
+                    "createdAt": _format_snap_time(snap_path.stem, st.st_mtime),
+                    "size": st.st_size,
+                }
+            )
+        return items
+
+    def list_history(self, rel_path: str) -> List[Dict[str, Any]]:
+        with self._lock:
+            return self._list_history_locked(rel_path)
+
+    def get_history_item(self, rel_path: str, snap_id: str) -> Optional[str]:
+        clean_id = snap_id.strip()
+        if not clean_id or not SAFE_SNAP_ID_RE.match(clean_id):
+            return None
+        with self._lock:
+            hist_dir = self._history_dir(rel_path)
+            snap_path = (hist_dir / f"{clean_id}.md").resolve()
+            if not snap_path.is_relative_to(hist_dir) or not snap_path.is_file():
+                return None
+            return snap_path.read_text(encoding="utf-8", errors="replace")
+
+    def restore_history(self, rel_path: str, snap_id: str) -> Dict[str, Any]:
+        with self._lock:
+            target = self._safe_path(rel_path)
+            normalized_rel = target.relative_to(self.kb_dir).as_posix()
+            if _is_public_rel(normalized_rel):
+                raise PermissionError(PUBLIC_READONLY_MSG)
+            if not _is_internal_rel(normalized_rel):
+                raise PermissionError("仅允许对内部笔记执行历史版本回滚。")
+
+            snap_content = self.get_history_item(normalized_rel, snap_id)
+            if snap_content is None:
+                raise FileNotFoundError(f"未找到历史快照：{snap_id}")
+
+            # save_doc 会在覆盖前自动将当前版本存入 .history，确保回滚可逆
+            return self.save_doc(normalized_rel, snap_content, allow_public_override=False)
+
+    # ---------------------- 读写 / 重命名 / 软删除 / 资产 ----------------------
+    def doc_exists(self, rel_path: str) -> Dict[str, Any]:
+        with self._lock:
+            target = self._safe_path(rel_path)
+            normalized_rel = target.relative_to(self.kb_dir).as_posix()
+            scope = "public" if _is_public_rel(normalized_rel) else "internal"
+            return {
+                "exists": target.is_file(),
+                "path": normalized_rel,
+                "scope": scope,
+            }
 
     def resolve_wikilink(self, target: str) -> Optional[str]:
         with self._lock:
@@ -415,6 +672,7 @@ class KnowledgeBaseEngine:
                 "body": rec.body,
                 "outLinks": resolved_out,
                 "backlinks": self.backlinks.get(rec.rel_path, []),
+                "historyCount": len(self._list_history_locked(rec.rel_path)),
             }
 
     @staticmethod
@@ -424,18 +682,87 @@ class KnowledgeBaseEngine:
         if not m:
             return content
         fm = m.group(1)
-        new_fm = re.sub(r"(?m)^(updated:\s*).*$", rf"\g<1>{today_str}", fm, count=1)
+        if re.search(r"(?m)^updated:\s*", fm):
+            new_fm = re.sub(r"(?m)^(updated:\s*).*$", rf"\g<1>{today_str}", fm, count=1)
+        else:
+            new_fm = fm.rstrip() + f"\nupdated: {today_str}"
         return f"---\n{new_fm}\n---\n" + content[m.end() :]
 
-    def save_doc(self, rel_path: str, content: str) -> Dict[str, Any]:
+    @staticmethod
+    def _update_title_in_markdown(raw: str, old_title: str, new_title: str) -> str:
+        """同步更新 YAML title 与正文首个 # 标题."""
+        today_str = date.today().isoformat()
+        quoted_title = _yaml_quote(new_title)
+        m = FRONTMATTER_RE.match(raw)
+        if m:
+            fm = m.group(1)
+            body = raw[m.end() :]
+            if re.search(r"(?m)^title:\s*", fm):
+                new_fm = re.sub(
+                    r"(?m)^title:\s*.*$", lambda _: f"title: {quoted_title}", fm, count=1
+                )
+            else:
+                new_fm = f"title: {quoted_title}\n" + fm
+            if re.search(r"(?m)^updated:\s*", new_fm):
+                new_fm = re.sub(r"(?m)^(updated:\s*).*$", rf"\g<1>{today_str}", new_fm, count=1)
+            else:
+                new_fm = new_fm.rstrip() + f"\nupdated: {today_str}"
+            prefix = f"---\n{new_fm}\n---\n"
+        else:
+            prefix = ""
+            body = raw
+
+        lines = body.splitlines(keepends=True)
+        replaced = False
+        for idx, line in enumerate(lines):
+            stripped = line.strip()
+            if stripped.startswith("# "):
+                h1_text = stripped[2:].strip()
+                if h1_text == old_title or not replaced:
+                    eol = "\n" if line.endswith("\n") else ""
+                    lines[idx] = f"# {new_title}{eol}"
+                    replaced = True
+                    break
+
+        return prefix + "".join(lines)
+
+    def save_doc(
+        self,
+        rel_path: str,
+        content: str,
+        allow_public_override: bool = False,
+        mode: str = "overwrite",
+    ) -> Dict[str, Any]:
         with self._lock:
             target = self._safe_path(rel_path)
-            target.parent.mkdir(parents=True, exist_ok=True)
-            today_str = date.today().isoformat()
-            updated_content = self._bump_frontmatter_updated(content, today_str)
-            target.write_text(updated_content, encoding="utf-8")
-            self._refresh_locked()
             normalized_rel = target.relative_to(self.kb_dir).as_posix()
+
+            if _has_hidden_part(normalized_rel) or normalized_rel == "INDEX.md":
+                raise PermissionError("禁止直接修改系统隐藏目录或自动索引文件。")
+            if _is_public_rel(normalized_rel) and not allow_public_override:
+                raise PermissionError(PUBLIC_READONLY_MSG)
+
+            today_str = date.today().isoformat()
+            existed = target.is_file()
+            old_content = target.read_text(encoding="utf-8", errors="replace") if existed else ""
+
+            if mode == "append" and existed:
+                _, incoming_body = parse_frontmatter(content)
+                incoming_clean = incoming_body.strip()
+                if incoming_clean:
+                    merged = old_content.rstrip() + "\n\n" + incoming_clean + "\n"
+                else:
+                    merged = old_content
+                final_content = self._bump_frontmatter_updated(merged, today_str)
+            else:
+                final_content = self._bump_frontmatter_updated(content, today_str)
+
+            if existed:
+                self._save_history_snapshot(normalized_rel, old_content, final_content)
+
+            self._atomic_write_text(target, final_content)
+            self._mtime_cache[normalized_rel] = -1
+            self._refresh_locked()
             doc = self.get_doc(normalized_rel)
             assert doc is not None
             return doc
@@ -450,39 +777,297 @@ class KnowledgeBaseEngine:
         body: str = "",
     ) -> Dict[str, Any]:
         safe_folder = folder.strip().strip("/").replace("\\", "/") or "10-internal"
+        if _is_public_rel(safe_folder):
+            raise PermissionError(PUBLIC_READONLY_MSG)
+
         safe_name = re.sub(r'[<>:"/\\|?*]+', "-", filename.strip() or title.strip())
         if not safe_name:
             safe_name = f"笔记-{date.today().isoformat()}"
         if not safe_name.endswith(".md"):
             safe_name += ".md"
         rel_path = f"{safe_folder}/{safe_name}"
-        target = self._safe_path(rel_path)
-        if target.exists():
-            raise FileExistsError(f"文件已存在：{rel_path}")
 
-        today_str = date.today().isoformat()
-        tag_list = tags or []
-        tags_yaml = "[" + ", ".join(tag_list) + "]"
-        scope_tag = "public" if safe_folder.startswith("00-public") else "internal"
-        if not body.strip():
-            body = f"# {title}\n\n## 核心要点\n\n- \n\n## 关联知识\n\n- [[]]\n"
-        elif not body.lstrip().startswith("# "):
-            body = f"# {title}\n\n{body}"
+        with self._lock:
+            target = self._safe_path(rel_path)
+            normalized_rel = target.relative_to(self.kb_dir).as_posix()
+            if _is_public_rel(normalized_rel):
+                raise PermissionError(PUBLIC_READONLY_MSG)
+            if target.exists():
+                raise FileExistsError(f"文件已存在：{normalized_rel}")
 
-        content = (
-            "---\n"
-            f'title: "{title}"\n'
-            f"scope: {scope_tag}\n"
-            f"aliases: []\n"
-            f"tags: {tags_yaml}\n"
-            f"created: {today_str}\n"
-            f"updated: {today_str}\n"
-            f'summary: "{summary}"\n'
-            "---\n\n"
-            f"{body.strip()}\n"
-        )
-        return self.save_doc(rel_path, content)
+            today_str = date.today().isoformat()
+            tag_list = [str(t).strip() for t in (tags or []) if str(t).strip()]
+            tags_yaml = "[" + ", ".join(_yaml_quote(t) for t in tag_list) + "]"
+            scope_tag = "public" if _is_public_rel(normalized_rel) else "internal"
+            clean_title = title.strip() or target.stem
 
+            if not body.strip():
+                body_content = f"# {clean_title}\n\n## 核心要点\n\n- \n\n## 关联知识\n\n- [[]]\n"
+            elif not body.lstrip().startswith("# "):
+                body_content = f"# {clean_title}\n\n{body}"
+            else:
+                body_content = body
+
+            content = (
+                "---\n"
+                f"title: {_yaml_quote(clean_title)}\n"
+                f"scope: {scope_tag}\n"
+                f"aliases: []\n"
+                f"tags: {tags_yaml}\n"
+                f"created: {today_str}\n"
+                f"updated: {today_str}\n"
+                f"summary: {_yaml_quote(summary.strip())}\n"
+                "---\n\n"
+                f"{body_content.strip()}\n"
+            )
+            return self.save_doc(normalized_rel, content)
+
+    def rename_doc(
+        self, old_path: str, new_folder: str, new_title: str
+    ) -> Tuple[Dict[str, Any], int]:
+        """重命名/移动内部笔记，并自动重构所有内部笔记中指向该文档的 [[双链]]."""
+        with self._lock:
+            old_target = self._safe_path(old_path)
+            old_rel = old_target.relative_to(self.kb_dir).as_posix()
+            if _is_public_rel(old_rel) or not _is_internal_rel(old_rel):
+                raise PermissionError(
+                    "仅允许重命名或移动内部笔记（10-internal / 20-projects / 99-inbox），公开区只读保护。"
+                )
+            if not old_target.is_file():
+                raise FileNotFoundError(f"未找到文档：{old_rel}")
+
+            clean_folder = new_folder.strip().strip("/").replace("\\", "/")
+            if not clean_folder:
+                clean_folder = old_rel.rsplit("/", 1)[0]
+            if _is_public_rel(clean_folder) or not _is_internal_rel(f"{clean_folder}/x.md"):
+                raise PermissionError(
+                    "目标目录仅允许位于 10-internal / 20-projects / 99-inbox，禁止移入公开区。"
+                )
+
+            clean_title = new_title.strip()
+            if not clean_title:
+                raise ValueError("新标题不能为空")
+            safe_name = re.sub(r'[<>:"/\\|?*]+', "-", clean_title).strip()
+            if not safe_name:
+                raise ValueError("新标题无法生成合法文件名")
+            if not safe_name.endswith(".md"):
+                safe_name += ".md"
+
+            new_rel_raw = f"{clean_folder}/{safe_name}"
+            new_target = self._safe_path(new_rel_raw)
+            new_rel = new_target.relative_to(self.kb_dir).as_posix()
+            if not _is_internal_rel(new_rel):
+                raise PermissionError("目标路径越出内部目录范围。")
+            if new_target != old_target and new_target.exists():
+                raise FileExistsError(f"目标文件已存在：{new_rel}")
+
+            old_raw = old_target.read_text(encoding="utf-8", errors="replace")
+            old_meta, old_body = parse_frontmatter(old_raw)
+            old_title = _extract_title(old_target, old_meta, old_body)
+            old_stem = old_target.stem
+
+            # 先备份旧版本至 .history
+            self._save_history_snapshot(old_rel, old_raw, new_content=None)
+
+            updated_raw = self._update_title_in_markdown(old_raw, old_title, clean_title)
+            self._atomic_write_text(new_target, updated_raw)
+            if new_target != old_target:
+                old_target.unlink()
+
+            # 自动重构所有内部笔记中指向 old_title / old_stem 的 [[双链]]（不触碰 00-public）
+            old_names_lower = {old_title.lower(), old_stem.lower()}
+            updated_links_count = 0
+
+            def _replace_match(match: re.Match[str]) -> str:
+                target_name = match.group(2)
+                if target_name is None:
+                    return match.group(0)
+                stripped_target = target_name.strip()
+                suffix = match.group(3) or ""
+                if stripped_target.lower() in old_names_lower and stripped_target != clean_title:
+                    return f"[[{clean_title}{suffix}]]"
+                return match.group(0)
+
+            scanned = self._scan_md_mtimes()
+            for rel, (md_path, _) in scanned.items():
+                if not _is_internal_rel(rel):
+                    continue
+                content = md_path.read_text(encoding="utf-8", errors="replace")
+                new_content = CODE_OR_WIKILINK_RE.sub(_replace_match, content)
+                if new_content != content:
+                    self._save_history_snapshot(rel, content, new_content)
+                    self._atomic_write_text(md_path, new_content)
+                    self._mtime_cache[rel] = -1
+                    updated_links_count += 1
+
+            self._mtime_cache[old_rel] = -1
+            self._mtime_cache[new_rel] = -1
+            self._refresh_locked()
+            new_doc = self.get_doc(new_rel)
+            assert new_doc is not None
+            return new_doc, updated_links_count
+
+    def delete_doc(self, rel_path: str) -> str:
+        """将内部笔记软删除至 kb/.trash/，删除前自动写入 .history 快照."""
+        with self._lock:
+            target = self._safe_path(rel_path)
+            normalized_rel = target.relative_to(self.kb_dir).as_posix()
+            if _is_public_rel(normalized_rel) or not _is_internal_rel(normalized_rel):
+                raise PermissionError(
+                    "仅允许删除内部笔记（10-internal / 20-projects / 99-inbox），公开区只读保护。"
+                )
+            if not target.is_file():
+                raise FileNotFoundError(f"未找到文档：{normalized_rel}")
+
+            old_content = target.read_text(encoding="utf-8", errors="replace")
+            self._save_history_snapshot(normalized_rel, old_content, new_content=None)
+
+            trash_dir = self.kb_dir / ".trash"
+            trash_dir.mkdir(parents=True, exist_ok=True)
+            ts = datetime.now().strftime("%Y%m%d-%H%M%S")
+            flat_name = normalized_rel.replace("/", "__")
+            trash_target = trash_dir / f"{ts}__{flat_name}"
+            if trash_target.exists():
+                ts_us = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+                trash_target = trash_dir / f"{ts_us}__{flat_name}"
+
+            shutil.move(str(target), str(trash_target))
+            self._mtime_cache[normalized_rel] = -1
+            self._refresh_locked()
+            return trash_target.relative_to(self.kb_dir).as_posix()
+
+    def save_asset(self, doc_path: str, filename: str, raw_bytes: bytes) -> Dict[str, str]:
+        """保存粘贴/上传的图片到 kb/10-internal/assets/ 并计算相对 Markdown 引用路径."""
+        clean_name = Path(filename.strip()).name
+        ext = Path(clean_name).suffix.lower()
+        if ext not in ALLOWED_ASSET_EXTS:
+            raise ValueError(
+                f"不支持的图片格式：{ext or '(无扩展名)'}，仅支持 .png/.jpg/.jpeg/.webp/.gif/.svg"
+            )
+        if not raw_bytes:
+            raise ValueError("图片内容为空")
+        if len(raw_bytes) > MAX_ASSET_BYTES:
+            raise ValueError("单张图片大小超过 10MB 限制")
+
+        orig_stem = Path(clean_name).stem
+        safe_stem = re.sub(r'[<>:"/\\|?*\s]+', "-", orig_stem).strip("-.") or "image"
+        safe_stem = safe_stem[:60]
+
+        assets_dir = self.kb_dir / "10-internal" / "assets"
+        assets_dir.mkdir(parents=True, exist_ok=True)
+        ts = datetime.now().strftime("%Y%m%d-%H%M%S")
+        dest = assets_dir / f"{ts}-{safe_stem}{ext}"
+        if dest.exists():
+            ts_us = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+            dest = assets_dir / f"{ts_us}-{safe_stem}{ext}"
+
+        self._atomic_write_bytes(dest, raw_bytes)
+        asset_rel = dest.relative_to(self.kb_dir).as_posix()
+
+        if doc_path.strip():
+            doc_target = self._safe_path(doc_path)
+            rel_src = os.path.relpath(dest, start=doc_target.parent).replace("\\", "/")
+        else:
+            rel_src = asset_rel
+
+        return {
+            "assetPath": asset_rel,
+            "markdownSrc": rel_src,
+            "markdown": f"![{safe_stem}]({rel_src})",
+        }
+
+    # ---------------------- 智能章节上下文截取 ----------------------
+    def smart_excerpt(self, rel_path: str, query: str, budget_chars: int = 7500) -> str:
+        """超长文档按 ## 章节智能截取：优先保留开头导语、内部业务/内部口径章节及高相关章节."""
+        with self._lock:
+            rec = self.docs.get(rel_path)
+            if not rec:
+                return ""
+            body = rec.body
+
+        if len(body) <= budget_chars:
+            return body
+
+        sections = re.split(r"(?=\n## )", body)
+        if len(sections) <= 1:
+            return body[:budget_chars] + "\n\n...（中间低相关章节已省略）...\n\n"
+
+        q_lower = query.strip().lower()
+        q_tokens = set(_tokenize(query))
+
+        intro_idx = 0
+        internal_indices: List[int] = []
+        scored_others: List[Tuple[float, int]] = []
+
+        for idx in range(1, len(sections)):
+            sec = sections[idx]
+            first_line = sec.strip().splitlines()[0] if sec.strip() else ""
+            if ("内部业务" in first_line) or ("内部口径" in first_line) or ("内部业务" in sec) or ("内部口径" in sec):
+                internal_indices.append(idx)
+                continue
+
+            sec_lower = sec.lower()
+            score = 0.0
+            if q_lower and q_lower in first_line.lower():
+                score += 20.0
+            if q_lower and q_lower in sec_lower:
+                score += 10.0
+            if q_tokens:
+                head_tokens = set(_tokenize(first_line))
+                sec_tokens = set(_tokenize(sec))
+                score += 4.0 * len(q_tokens & head_tokens)
+                score += 1.0 * len(q_tokens & sec_tokens)
+            scored_others.append((score, idx))
+
+        scored_others.sort(key=lambda pair: (-pair[0], pair[1]))
+
+        kept_texts: Dict[int, str] = {}
+        used = 0
+        omission_marker = "\n\n...（中间低相关章节已省略）...\n\n"
+
+        def _try_add(idx: int, max_share: Optional[int] = None) -> None:
+            nonlocal used
+            if idx in kept_texts:
+                return
+            remaining = budget_chars - used
+            if remaining < 200:
+                return
+            text = sections[idx]
+            cap = min(remaining, max_share) if max_share is not None else remaining
+            if len(text) <= cap:
+                kept_texts[idx] = text
+                used += len(text)
+            elif cap >= 300:
+                kept_texts[idx] = text[: cap - 20].rstrip() + "\n...（本节过长已略）"
+                used += len(kept_texts[idx])
+
+        # 1. 优先保留开头导语（限制最多占总预算 40%，给尾部内部口径与高相关章节留空间）
+        _try_add(intro_idx, max_share=max(600, int(budget_chars * 0.4)))
+
+        # 2. 优先保留含「内部业务 / 内部口径」的补充章节
+        for idx in internal_indices:
+            _try_add(idx)
+
+        # 3. 按关键词匹配得分降序填充其余章节
+        for _, idx in scored_others:
+            if budget_chars - used < 200:
+                break
+            _try_add(idx)
+
+        ordered_indices = sorted(kept_texts.keys())
+        parts: List[str] = []
+        prev_idx: Optional[int] = None
+        for idx in ordered_indices:
+            if prev_idx is not None and idx > prev_idx + 1:
+                parts.append(omission_marker)
+            parts.append(kept_texts[idx])
+            prev_idx = idx
+        if prev_idx is not None and prev_idx < len(sections) - 1:
+            parts.append(omission_marker)
+
+        return "".join(parts).strip()
+
+    # ---------------------- 检索 / 索引 / 图谱 / 指纹 ----------------------
     def search(self, query: str, limit: int = 15, scope: str = "all") -> List[Dict[str, Any]]:
         with self._lock:
             return self._search_locked(query, limit=limit, scope=scope)
@@ -490,7 +1075,6 @@ class KnowledgeBaseEngine:
     def _search_locked(self, query: str, limit: int = 15, scope: str = "all") -> List[Dict[str, Any]]:
         q = query.strip()
         if not q:
-            # 空查询返回最近更新/公开精选
             items = list(self.docs.values())
             if scope != "all":
                 items = [d for d in items if d.scope == scope]
@@ -511,7 +1095,6 @@ class KnowledgeBaseEngine:
         q_tokens = set(_tokenize(q))
         n_docs = max(len(self.docs), 1)
 
-        # 计算文档频次用于轻量 BM25/TF-IDF 排序
         df: Dict[str, int] = {}
         doc_tokens: Dict[str, List[str]] = {}
         for rel, rec in self.docs.items():
@@ -627,14 +1210,8 @@ class KnowledgeBaseEngine:
         return {"nodes": nodes, "edges": edges}
 
     def get_fingerprint(self) -> str:
-        """返回知识库文件修改时间与数量指纹，用于浏览器自动感知 OpenCode/VS Code 外部写入."""
-        count = 0
-        max_mtime = 0
-        for md_path in self.kb_dir.rglob("*.md"):
-            if md_path.name == "INDEX.md":
-                continue
-            count += 1
-            mt = md_path.stat().st_mtime_ns
-            if mt > max_mtime:
-                max_mtime = mt
+        """返回知识库文件修改时间与数量指纹（忽略隐藏目录与 INDEX.md），供前端热同步."""
+        scanned = self._scan_md_mtimes()
+        count = len(scanned)
+        max_mtime = max((info[1] for info in scanned.values()), default=0)
         return f"{count}:{max_mtime}"

@@ -1,6 +1,14 @@
-/* 交互式力导向知识关系图谱（带自动休眠节能，静止后 0% CPU 占用） */
+/* 交互式力导向知识关系图谱（带自动休眠节能与 prefers-reduced-motion 支持） */
 
 window.CellKBGraph = (() => {
+  function prefersReducedMotion() {
+    return Boolean(
+      typeof window !== "undefined" &&
+        window.matchMedia &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    );
+  }
+
   function create({ canvas, tooltip, onSelectNode, getCurrentPath }) {
     const ctx = canvas.getContext("2d");
     const escapeHtml = window.CellKBMarkdown.escapeHtml;
@@ -163,8 +171,13 @@ window.CellKBGraph = (() => {
     }
 
     function wake(alpha = 0.6) {
+      if (!g.open) return;
+      if (prefersReducedMotion()) {
+        draw();
+        return;
+      }
       g.alpha = Math.max(g.alpha, alpha);
-      if (!g.open || g.raf) return;
+      if (g.raf) return;
       const tick = () => {
         if (!g.open) {
           g.raf = null;
@@ -301,7 +314,18 @@ window.CellKBGraph = (() => {
         bindEvents();
         g.bound = true;
       }
-      wake(1.0);
+
+      if (prefersReducedMotion()) {
+        // 尊重系统减少动态效果设置：在内存中同步预跑 160 步迭代直接绘出静止稳定图
+        g.alpha = 1.0;
+        for (let step = 0; step < 160; step++) {
+          stepPhysics();
+        }
+        g.alpha = 0;
+        draw();
+      } else {
+        wake(1.0);
+      }
     }
 
     function stop() {

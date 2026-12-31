@@ -12,8 +12,13 @@ kb/20-projects/*
 kb/99-inbox/*
 !kb/99-inbox/.gitkeep
 
-# 运行时自动生成的索引文件（含内部笔记摘要，不入库）
+# 本地历史快照与软删除回收站（仅存本机，不入库）
+kb/.history/
+kb/.trash/
+
+# 运行时自动生成的索引文件与原子写临时文件（含内部笔记摘要，不入库）
 kb/INDEX.md
+*.tmp
 
 # Python / 系统杂项
 __pycache__/

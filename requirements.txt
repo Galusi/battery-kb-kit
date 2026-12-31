@@ -1,2 +1,6 @@
-# 仅依赖 1 个纯 Python 包（无 Rust/C 编译轮子，Windows + Python 3.13 零坑）
+# CELL·KB v2.0 后端核心依赖（FastAPI 异步流式服务 + 本地文档解析）
+fastapi>=0.100.0
+uvicorn>=0.23.0
 httpx>=0.25.0
+openpyxl>=3.1.0
+pypdf>=3.15.0

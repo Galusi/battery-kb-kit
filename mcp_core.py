@@ -1,15 +1,14 @@
-"""标准 MCP（Model Context Protocol, JSON-RPC 2.0）核心分发器.
+"""标准 MCP（Model Context Protocol, JSON-RPC 2.0）核心分发器 v2.
 
 同时被以下两种形态复用：
-1. mcp_server.py  -> OpenCode `type: "local"` (Stdio 传输，无需常驻 Web 服务)
-2. app.py (/mcp)  -> OpenCode `type: "remote"` (Streamable HTTP 传输)
+1. mcp_server.py       -> OpenCode `type: "local"` (Stdio 传输，无需常驻 Web 服务)
+2. backend/routers/mcp -> OpenCode `type: "remote"` (Streamable HTTP 传输)
 
 安全铁律：所有写操作强制锁定在 10-internal / 20-projects / 99-inbox，代码层禁止改写 00-public。
 """
 
 from __future__ import annotations
 
-import json
 from typing import Any, Dict, List, Optional, Tuple
 
 from kb_engine import KnowledgeBaseEngine
@@ -19,7 +18,7 @@ WRITABLE_ROOTS = ("10-internal/", "20-projects/", "99-inbox/")
 
 SERVER_INFO = {
     "name": "cell-kb-mcp",
-    "version": "1.0.0",
+    "version": "2.0.0",
 }
 
 TOOLS_SCHEMA: List[Dict[str, Any]] = [
@@ -94,8 +93,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
             "properties": {
                 "folder": {
                     "type": "string",
-                    "enum": ["10-internal", "20-projects", "99-inbox"],
-                    "description": "目标内部目录",
+                    "description": "目标内部目录（10-internal、20-projects 或 99-inbox，支持子目录如 20-projects/课题A）",
                 },
                 "title": {"type": "string", "description": "笔记标题（同时作为文件名）"},
                 "summary": {"type": "string", "description": "一句话摘要，供后续检索路由"},
@@ -116,7 +114,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
     {
         "name": "kb_append_section",
         "description": (
-            "向一篇已有的内部笔记末尾安全追加新章节或条目（只追加不覆盖，防止误删旧内容）。"
+            "向一篇已有的内部笔记末尾安全追加新章节或条目（只追加不覆盖，自动保留修改前历史快照）。"
             "仅允许操作 10-internal/、20-projects/、99-inbox/ 下的笔记。"
         ),
         "inputSchema": {
@@ -142,7 +140,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
     {
         "name": "kb_edit_note",
         "description": (
-            "对已有内部笔记执行精确局部替换（要求 old_text 在原文中唯一匹配，防止盲目覆盖）。"
+            "对已有内部笔记执行精确局部替换（要求 old_text 在原文中唯一匹配，修改前自动保存历史快照）。"
             "仅允许操作 10-internal/、20-projects/、99-inbox/ 下的笔记。"
         ),
         "inputSchema": {
@@ -153,6 +151,47 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
                 "new_text": {"type": "string", "description": "替换后的新片段"},
             },
             "required": ["path", "old_text", "new_text"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "kb_rename_note",
+        "description": (
+            "安全重命名或移动一篇内部笔记，并自动重构所有内部笔记中指向该文档的 [[双链]]。"
+            "仅允许操作 10-internal/、20-projects/、99-inbox/，禁止操作 00-public/。"
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "old_path": {
+                    "type": "string",
+                    "description": "原内部笔记相对路径或标题/别名",
+                },
+                "new_folder": {
+                    "type": "string",
+                    "description": "目标内部目录（10-internal、20-projects 或 99-inbox，支持子目录如 20-projects/课题A）",
+                },
+                "new_title": {
+                    "type": "string",
+                    "description": "新笔记标题（同步更新文件名、YAML title、正文首标题与内部双链）",
+                },
+            },
+            "required": ["old_path", "new_folder", "new_title"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "kb_list_history",
+        "description": "查看指定内部笔记的本地历史版本快照列表（自动保存于 kb/.history/，最多保留最近 20 个版本）。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "path": {
+                    "type": "string",
+                    "description": "内部笔记相对路径或标题/别名",
+                }
+            },
+            "required": ["path"],
             "additionalProperties": False,
         },
     },
@@ -216,7 +255,8 @@ def _execute_tool(kb: KnowledgeBaseEngine, name: str, args: Dict[str, Any]) -> D
             bl_items = "\n".join(f"- [[{b['title']}]] (`{b['path']}`)" for b in doc["backlinks"])
             bl_lines = f"\n\n---\n### 反向链接（引用了本文的笔记）\n{bl_items}"
         header = (
-            f"<!-- path: {doc['path']} | scope: {doc['scope']} | updated: {doc['updated']} -->\n"
+            f"<!-- path: {doc['path']} | scope: {doc['scope']} | updated: {doc['updated']} "
+            f"| historyCount: {doc.get('historyCount', 0)} -->\n"
         )
         return _text_result(header + doc["raw"] + bl_lines)
 
@@ -252,10 +292,11 @@ def _execute_tool(kb: KnowledgeBaseEngine, name: str, args: Dict[str, Any]) -> D
         addition = str(args.get("content") or "").strip()
         if not addition:
             return _text_result("content 不能为空", is_error=True)
-        prefix = f"\n\n## {heading}\n\n" if heading else "\n\n"
-        new_raw = doc["raw"].rstrip() + prefix + addition + "\n"
-        saved = kb.save_doc(rel, new_raw)
-        return _text_result(f"已安全追加至 `{saved['path']}`（原内容完整保留，INDEX.md 已更新）")
+        block = f"## {heading}\n\n{addition}" if heading else addition
+        saved = kb.save_doc(rel, block, mode="append")
+        return _text_result(
+            f"已安全追加至 `{saved['path']}`（原版本已备份至 .history，INDEX.md 已更新）"
+        )
 
     if name == "kb_edit_note":
         raw_path = str(args.get("path") or "").strip()
@@ -277,7 +318,35 @@ def _execute_tool(kb: KnowledgeBaseEngine, name: str, args: Dict[str, Any]) -> D
             )
         updated_raw = doc["raw"].replace(old_text, new_text, 1)
         saved = kb.save_doc(rel, updated_raw)
-        return _text_result(f"已精确更新 `{saved['path']}`（INDEX.md 已刷新）")
+        return _text_result(f"已精确更新 `{saved['path']}`（原版本已备份至 .history，INDEX.md 已刷新）")
+
+    if name == "kb_rename_note":
+        raw_old = str(args.get("old_path") or "").strip()
+        rel = raw_old if raw_old in kb.docs else (kb.resolve_wikilink(raw_old) or raw_old)
+        _ensure_writable(rel)
+        new_folder = str(args.get("new_folder") or "").strip().strip("/")
+        _ensure_writable(f"{new_folder}/placeholder.md")
+        new_title = str(args.get("new_title") or "").strip()
+        if not new_title:
+            return _text_result("new_title 不能为空", is_error=True)
+        new_doc, updated_count = kb.rename_doc(rel, new_folder, new_title)
+        return _text_result(
+            f"已将 `{rel}` 重命名/移动为 `{new_doc['path']}`，"
+            f"并自动更新了 {updated_count} 篇内部笔记中的 [[双链]]（原版本已备份至 .history）。"
+        )
+
+    if name == "kb_list_history":
+        raw_path = str(args.get("path") or "").strip()
+        rel = raw_path if raw_path in kb.docs else (kb.resolve_wikilink(raw_path) or raw_path)
+        snaps = kb.list_history(rel)
+        if not snaps:
+            return _text_result(f"`{rel}` 暂无本地历史快照。")
+        lines = [f"`{rel}` 共有 {len(snaps)} 个本地历史快照（最新优先）：\n"]
+        for i, snap in enumerate(snaps, 1):
+            lines.append(
+                f"{i}. id=`{snap['id']}` | 时间：{snap['createdAt']} | 大小：{snap['size']} bytes"
+            )
+        return _text_result("\n".join(lines))
 
     return _text_result(f"未知工具：{name}", is_error=True)
 
@@ -309,8 +378,8 @@ def handle_mcp_message(
                 "capabilities": {"tools": {"listChanged": False}},
                 "serverInfo": SERVER_INFO,
                 "instructions": (
-                    "CELL·KB 电芯研发知识库 MCP：优先调用 kb_get_index 或 kb_search 定位文档再 kb_read_doc；"
-                    "沉淀内部业务结论或踩坑口径时，请写入 10-internal / 20-projects / 99-inbox（优先用 kb_append_section 增量追加）。"
+                    "CELL·KB v2 电芯研发知识库 MCP：优先调用 kb_get_index 或 kb_search 定位文档再 kb_read_doc；"
+                    "沉淀内部业务结论或踩坑口径时，请写入 10-internal / 20-projects / 99-inbox（优先用 kb_append_section 增量追加，支持 kb_rename_note 自动重构双链与 kb_list_history 查看快照）。"
                 ),
             }
         )
@@ -333,3 +402,48 @@ def handle_mcp_message(
             return ok(_text_result(f"工具执行失败：{exc}", is_error=True))
 
     return err(-32601, f"Unsupported MCP method: {method}")
+
+
+def handle_mcp_payload(
+    kb: KnowledgeBaseEngine, payload: Any
+) -> Tuple[Optional[Any], int]:
+    """统一处理单条 JSON-RPC 对象或 JSON-RPC 2.0 批量数组请求."""
+    if isinstance(payload, dict):
+        return handle_mcp_message(kb, payload)
+
+    if isinstance(payload, list):
+        if not payload:
+            return (
+                {
+                    "jsonrpc": "2.0",
+                    "id": None,
+                    "error": {"code": -32600, "message": "Invalid Request: empty batch"},
+                },
+                200,
+            )
+        responses: List[Dict[str, Any]] = []
+        for item in payload:
+            if not isinstance(item, dict):
+                responses.append(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": None,
+                        "error": {"code": -32600, "message": "Invalid Request"},
+                    }
+                )
+                continue
+            resp_obj, _ = handle_mcp_message(kb, item)
+            if resp_obj is not None:
+                responses.append(resp_obj)
+        if not responses:
+            return None, 202
+        return responses, 200
+
+    return (
+        {
+            "jsonrpc": "2.0",
+            "id": None,
+            "error": {"code": -32600, "message": "Invalid Request"},
+        },
+        200,
+    )

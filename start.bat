@@ -1,10 +1,11 @@
 @echo off
+setlocal EnableDelayedExpansion
 chcp 65001 >nul
-title CELL-KB 电芯研发知识库与流式 AI 工作台
+title CELL-KB v2.0 电芯研发知识库与流式 AI 工作台
 cd /d "%~dp0"
 
 echo ============================================================
-echo   正在启动 CELL-KB 电芯研发知识库工作台...
+echo   正在启动 CELL-KB v2.0 电芯研发知识库工作台...
 echo ============================================================
 
 where python >nul 2>nul
@@ -19,8 +20,21 @@ if not exist ".env" (
     copy /Y ".env.example" ".env" >nul
 )
 
-rem 延迟 1.5 秒自动打开默认浏览器访问本地工作台
-start "" cmd /c "timeout /t 2 /nobreak >nul & start http://127.0.0.1:8765"
+set "KB_HOST=127.0.0.1"
+set "KB_PORT=8765"
+if exist ".env" (
+    for /f "usebackq tokens=1,* delims==" %%A in (".env") do (
+        set "KEY=%%~A"
+        set "VAL=%%~B"
+        if /i "!KEY!"=="KB_HOST" if not "!VAL!"=="" set "KB_HOST=!VAL!"
+        if /i "!KEY!"=="KB_PORT" if not "!VAL!"=="" set "KB_PORT=!VAL!"
+    )
+)
+set "KB_HOST=!KB_HOST: =!"
+set "KB_PORT=!KB_PORT: =!"
+
+rem 延迟 2 秒自动打开默认浏览器访问本地工作台
+start "" cmd /c "timeout /t 2 /nobreak >nul & start http://!KB_HOST!:!KB_PORT!"
 
 python app.py
 pause
