@@ -81,6 +81,6 @@ sol.plot(["Voltage [V]", "X-averaged negative electrode potential [V]", "Cell te
 ## 内部业务映射与补充（内网填写区）
 
 > [!tip] 建议在公司本机补充
-> - [ ] 公司内网 JFrog PyPI 镜像里是否已包含 `pybamm`、`scikit-learn`、`shap`、`optuna`、`lightgbm` 等常用科学计算包
+> - [ ] 公司内网私有 PyPI 镜像里是否已包含 `pybamm`、`scikit-learn`、`shap`、`optuna`、`lightgbm` 等常用科学计算包
 > - [ ] 内部对应 BEEP / BatteryML 角色的测试数据清洗工具与统一数据 Schema
 > - [ ] 哪些开源算法思路（如 $\Delta Q(V)$ 特征、贝叶斯优化快充/配方探索）可直接迁移到当前课题
