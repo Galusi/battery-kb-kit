@@ -43,9 +43,9 @@ class KBRequestHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
     def log_message(self, format: str, *args: Any) -> None:
-        # 简洁控制台日志，忽略静态小文件刷屏
+        # 简洁控制台日志，忽略静态小文件与 3 秒热同步心跳刷屏
         path = getattr(self, "path", "")
-        if path.startswith("/vendor/") or path.endswith((".woff2", ".css", ".js")):
+        if path == "/api/version" or path.startswith("/vendor/") or path.endswith((".woff2", ".css", ".js")):
             return
         sys.stdout.write(f"[KB] {self.command} {path} -> {args[1] if len(args) > 1 else ''}\n")
         sys.stdout.flush()
@@ -438,8 +438,9 @@ class KBRequestHandler(BaseHTTPRequestHandler):
         clean = req_path.lstrip("/")
         if not clean:
             clean = "index.html"
-        file_path = (STATIC_DIR / clean).resolve()
-        if not str(file_path).startswith(str(STATIC_DIR.resolve())) or not file_path.is_file():
+        static_root = STATIC_DIR.resolve()
+        file_path = (static_root / clean).resolve()
+        if not file_path.is_relative_to(static_root) or not file_path.is_file():
             self._send_error_json("静态资源不存在", status=404)
             return
 
@@ -450,7 +451,10 @@ class KBRequestHandler(BaseHTTPRequestHandler):
         self.send_response(HTTPStatus.OK)
         self.send_header("Content-Type", mime)
         self.send_header("Content-Length", str(len(data)))
-        self.send_header("Cache-Control", "no-cache" if clean in {"index.html", "app.js", "styles.css"} else "public, max-age=86400")
+        self.send_header(
+            "Cache-Control",
+            "no-cache" if not clean.startswith("vendor/") else "public, max-age=86400",
+        )
         self.end_headers()
         self.wfile.write(data)
 

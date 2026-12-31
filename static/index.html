@@ -56,6 +56,7 @@
       <div class="doc-toolbar" id="doc-toolbar">
         <div class="breadcrumb" id="breadcrumb">请选择左侧文档</div>
         <div class="doc-actions" id="doc-actions">
+          <button id="btn-create-companion" class="btn btn-accent-soft hidden" title="在 10-internal/ 创建与当前公开原理配套的内部补充笔记，避免直接修改公开文档导致 git pull 冲突">+ 建内部补充</button>
           <span id="dirty-indicator" class="dirty-pill hidden">未保存</span>
           <button id="btn-save-doc" class="btn btn-primary hidden" title="保存 (Ctrl/Cmd + S)">保存</button>
         </div>
@@ -97,7 +98,12 @@
       <!-- Split Editor View -->
       <div class="editor-layout hidden" id="editor-view">
         <div class="editor-pane">
-          <div class="pane-label">Markdown 源码（支持 [[双链]] / $LaTeX$ / Mermaid · Ctrl+S 保存）</div>
+          <div class="pane-label">
+            <span>Markdown 源码（支持 [[双链]] / $LaTeX$ / Mermaid · Tab 缩进 · Ctrl+S 保存）</span>
+          </div>
+          <div id="public-edit-warn" class="public-edit-warn hidden">
+            提示：当前为 <code>00-public/</code> 公开原理骨架（随 <code>git pull</code> 单向更新）。建议点右上角「+ 建内部补充」将公司内部口径记在 <code>10-internal/</code>，避免后续拉取冲突。
+          </div>
           <textarea id="editor-textarea" spellcheck="false"></textarea>
         </div>
         <div class="preview-pane">
@@ -248,6 +254,8 @@
   <script src="/vendor/marked.min.js"></script>
   <script src="/vendor/katex/katex.min.js"></script>
   <script src="/vendor/mermaid.min.js"></script>
+  <script src="/markdown.js"></script>
+  <script src="/graph.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

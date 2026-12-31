@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import math
+import os
 import re
 import shutil
+import threading
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
@@ -114,6 +116,8 @@ class DocRecord:
 class KnowledgeBaseEngine:
     def __init__(self, kb_dir: Path) -> None:
         self.kb_dir = kb_dir.resolve()
+        self._lock = threading.RLock()
+        self._last_index_text: str = ""
         self.docs: Dict[str, DocRecord] = {}
         self.lookup_map: Dict[str, str] = {}  # lower(stem|title|alias|rel_path) -> rel_path
         self.backlinks: Dict[str, List[Dict[str, str]]] = {}
@@ -173,11 +177,15 @@ class KnowledgeBaseEngine:
         if not clean.endswith(".md"):
             clean += ".md"
         target = (self.kb_dir / clean).resolve()
-        if not str(target).startswith(str(self.kb_dir)):
+        if not target.is_relative_to(self.kb_dir):
             raise ValueError("非法路径：禁止越界访问知识库外部目录")
         return target
 
     def refresh(self) -> None:
+        with self._lock:
+            self._refresh_locked()
+
+    def _refresh_locked(self) -> None:
         docs: Dict[str, DocRecord] = {}
         lookup: Dict[str, str] = {}
 
@@ -287,13 +295,29 @@ class KnowledgeBaseEngine:
                 )
             lines.append("")
 
-        (self.kb_dir / "INDEX.md").write_text("\n".join(lines), encoding="utf-8")
+        content = "\n".join(lines)
+        idx_path = self.kb_dir / "INDEX.md"
+        # 仅在索引内容实际变化时才原子写入，避免频繁触发磁盘 I/O 与 Windows 并发锁冲突
+        if content == self._last_index_text and idx_path.exists():
+            return
+        self._last_index_text = content
+        tmp_path = self.kb_dir / ".INDEX.md.tmp"
+        try:
+            tmp_path.write_text(content, encoding="utf-8")
+            os.replace(tmp_path, idx_path)
+        except OSError:
+            idx_path.write_text(content, encoding="utf-8")
 
     def resolve_wikilink(self, target: str) -> Optional[str]:
-        return self.lookup_map.get(target.strip().lower())
+        with self._lock:
+            return self.lookup_map.get(target.strip().lower())
 
     def get_tree(self) -> Dict[str, Any]:
         """构建前端侧边栏目录树 + 统计信息."""
+        with self._lock:
+            return self._get_tree_locked()
+
+    def _get_tree_locked(self) -> Dict[str, Any]:
         sections: Dict[str, Any] = {}
         for sec_id, info in SECTION_META.items():
             sections[sec_id] = {
@@ -360,47 +384,53 @@ class KnowledgeBaseEngine:
         }
 
     def get_doc(self, rel_path: str) -> Optional[Dict[str, Any]]:
-        rec = self.docs.get(rel_path)
-        if not rec:
-            return None
-        resolved_out = []
-        for target in rec.out_links:
-            dst = self.resolve_wikilink(target)
-            resolved_out.append({"target": target, "path": dst})
-        return {
-            "path": rec.rel_path,
-            "stem": rec.stem,
-            "title": rec.title,
-            "section": rec.section,
-            "scope": rec.scope,
-            "summary": rec.summary,
-            "tags": rec.tags,
-            "aliases": rec.aliases,
-            "updated": rec.updated,
-            "meta": rec.meta,
-            "raw": rec.raw,
-            "body": rec.body,
-            "outLinks": resolved_out,
-            "backlinks": self.backlinks.get(rec.rel_path, []),
-        }
+        with self._lock:
+            rec = self.docs.get(rel_path)
+            if not rec:
+                return None
+            resolved_out = []
+            for target in rec.out_links:
+                dst = self.lookup_map.get(target.strip().lower())
+                resolved_out.append({"target": target, "path": dst})
+            return {
+                "path": rec.rel_path,
+                "stem": rec.stem,
+                "title": rec.title,
+                "section": rec.section,
+                "scope": rec.scope,
+                "summary": rec.summary,
+                "tags": rec.tags,
+                "aliases": rec.aliases,
+                "updated": rec.updated,
+                "meta": rec.meta,
+                "raw": rec.raw,
+                "body": rec.body,
+                "outLinks": resolved_out,
+                "backlinks": self.backlinks.get(rec.rel_path, []),
+            }
+
+    @staticmethod
+    def _bump_frontmatter_updated(content: str, today_str: str) -> str:
+        """仅更新 YAML frontmatter 内部的 updated 字段，避免误改正文内容."""
+        m = FRONTMATTER_RE.match(content)
+        if not m:
+            return content
+        fm = m.group(1)
+        new_fm = re.sub(r"(?m)^(updated:\s*).*$", rf"\g<1>{today_str}", fm, count=1)
+        return f"---\n{new_fm}\n---\n" + content[m.end() :]
 
     def save_doc(self, rel_path: str, content: str) -> Dict[str, Any]:
-        target = self._safe_path(rel_path)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        # 自动更新 frontmatter 里的 updated 字段（如存在）
-        today_str = date.today().isoformat()
-        updated_content = re.sub(
-            r"(?m)^(updated:\s*).*$",
-            rf"\g<1>{today_str}",
-            content,
-            count=1,
-        )
-        target.write_text(updated_content, encoding="utf-8")
-        self.refresh()
-        normalized_rel = target.relative_to(self.kb_dir).as_posix()
-        doc = self.get_doc(normalized_rel)
-        assert doc is not None
-        return doc
+        with self._lock:
+            target = self._safe_path(rel_path)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            today_str = date.today().isoformat()
+            updated_content = self._bump_frontmatter_updated(content, today_str)
+            target.write_text(updated_content, encoding="utf-8")
+            self._refresh_locked()
+            normalized_rel = target.relative_to(self.kb_dir).as_posix()
+            doc = self.get_doc(normalized_rel)
+            assert doc is not None
+            return doc
 
     def create_doc(
         self,
@@ -446,6 +476,10 @@ class KnowledgeBaseEngine:
         return self.save_doc(rel_path, content)
 
     def search(self, query: str, limit: int = 15, scope: str = "all") -> List[Dict[str, Any]]:
+        with self._lock:
+            return self._search_locked(query, limit=limit, scope=scope)
+
+    def _search_locked(self, query: str, limit: int = 15, scope: str = "all") -> List[Dict[str, Any]]:
         q = query.strip()
         if not q:
             # 空查询返回最近更新/公开精选
@@ -540,13 +574,18 @@ class KnowledgeBaseEngine:
         return snippet
 
     def get_index_text(self) -> str:
-        idx_path = self.kb_dir / "INDEX.md"
-        if not idx_path.exists():
-            self._write_index_file()
-        return idx_path.read_text(encoding="utf-8", errors="replace")
+        with self._lock:
+            idx_path = self.kb_dir / "INDEX.md"
+            if not idx_path.exists():
+                self._write_index_file()
+            return idx_path.read_text(encoding="utf-8", errors="replace")
 
     def get_graph(self) -> Dict[str, Any]:
         """构建知识图谱节点与双向链接边数据，供前端交互式力导向图渲染."""
+        with self._lock:
+            return self._get_graph_locked()
+
+    def _get_graph_locked(self) -> Dict[str, Any]:
         nodes = []
         edges = []
         degree: Dict[str, int] = {rel: 0 for rel in self.docs}
