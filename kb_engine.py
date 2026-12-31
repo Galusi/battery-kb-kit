@@ -143,12 +143,20 @@ class KnowledgeBaseEngine:
                 self.kb_dir / "10-internal" / "内部数字化系统与数据口径.md",
             ),
             (
+                tpl_root / "项目总览台账-模板.md",
+                self.kb_dir / "20-projects" / "00-项目总览台账.md",
+            ),
+            (
                 tpl_root / "BMS参数表传递内部口径-模板.md",
                 self.kb_dir / "20-projects" / "BMS参数表传递内部口径.md",
             ),
             (
                 tpl_root / "电芯设计-性能映射课题记录-模板.md",
                 self.kb_dir / "20-projects" / "电芯设计-性能映射课题记录.md",
+            ),
+            (
+                tpl_root / "极片缺陷视觉检测课题-模板.md",
+                self.kb_dir / "20-projects" / "极片缺陷视觉检测课题.md",
             ),
             (
                 tpl_root / "收件箱使用说明-模板.md",

@@ -555,13 +555,70 @@ function initTheme() {
   }
 }
 
-function openNewNoteModalWithPreset({ folder = "10-internal", title = "", summary = "", tags = "" } = {}) {
+function openNewNoteModalWithPreset({ folder = "20-projects", template = "", title = "", summary = "", tags = "" } = {}) {
   $("#new-note-folder").value = folder;
+  $("#new-note-template").value =
+    template || (folder === "20-projects" ? "project" : folder === "10-internal" ? "internal" : "blank");
   $("#new-note-title").value = title;
   $("#new-note-summary").value = summary;
   $("#new-note-tags").value = tags;
   $("#new-note-modal").classList.remove("hidden");
   $("#new-note-title").focus();
+}
+
+function buildNoteTemplateBody(template, title, companionDoc) {
+  if (companionDoc && title.endsWith("-内部补充")) {
+    return `> [!info] 关联通用机理\n> [[${companionDoc.title}]]\n\n## 内部业务口径补充\n\n- \n\n## 踩坑与注意事项\n\n- \n`;
+  }
+  if (template === "project") {
+    return [
+      "## 1. 问题背景与目标",
+      "",
+      "- **业务 / 工程痛点**：",
+      "- **核心目标与交付物**：",
+      "",
+      "## 2. 架构拆解与技术路线",
+      "",
+      "- ",
+      "",
+      "## 3. 迭代里程碑日志",
+      "",
+      "### v0.1",
+      "- **进展**：",
+      "- **实测结论**：",
+      "",
+      "## 4. 踩坑与避坑红线墙",
+      "",
+      "- ",
+      "",
+      "## 5. 复盘与可复用亮点（述职素材）",
+      "",
+      "- ",
+      "",
+      "## 6. 关联知识",
+      "",
+      "- 项目总览：[[项目总览台账]]",
+      "- 相关机理：[[电芯知识库总览与导图]]",
+    ].join("\n");
+  }
+  if (template === "internal") {
+    return [
+      "## 1. 内部口径与规则",
+      "",
+      "- ",
+      "",
+      "## 2. 数据来源与字段映射",
+      "",
+      "| 字段 / 概念 | 内部口径 | 单位 / 约束 | 备注 |",
+      "|---|---|---|---|",
+      "|  |  |  |  |",
+      "",
+      "## 3. 关联通用原理",
+      "",
+      "- [[电芯知识库总览与导图]]",
+    ].join("\n");
+  }
+  return "";
 }
 
 function bindEvents() {
@@ -665,23 +722,25 @@ function bindEvents() {
 
   // New note modal
   $("#btn-new-note").addEventListener("click", () => openNewNoteModalWithPreset());
+  $("#new-note-folder").addEventListener("change", (e) => {
+    const f = e.target.value;
+    $("#new-note-template").value = f === "20-projects" ? "project" : f === "10-internal" ? "internal" : "blank";
+  });
   $("#new-note-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const folder = $("#new-note-folder").value;
+    const template = $("#new-note-template").value;
     const title = $("#new-note-title").value.trim();
     const summary = $("#new-note-summary").value.trim();
     const tags = $("#new-note-tags").value
       .split(/[,，]/)
       .map((s) => s.trim())
       .filter(Boolean);
-    const companionLink =
-      state.currentDoc && title.endsWith("-内部补充")
-        ? `> [!info] 关联通用机理\n> [[${state.currentDoc.title}]]\n\n## 内部业务口径补充\n\n- \n`
-        : "";
+    const body = buildNoteTemplateBody(template, title, state.currentDoc);
     const res = await fetch("/api/doc/create", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ folder, filename: title, title, summary, tags, body: companionLink }),
+      body: JSON.stringify({ folder, filename: title, title, summary, tags, body }),
     });
     const data = await res.json();
     if (!res.ok) {
