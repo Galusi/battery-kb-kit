@@ -1,4 +1,4 @@
-"""CELL·KB v2.0 电芯本地知识库与流式 AI 工作台启动入口.
+"""CELL·KB v2.2 电芯本地知识库与流式 AI 工作台启动入口.
 
 使用方式：
     python app.py
@@ -18,7 +18,7 @@ def main() -> None:
     except ImportError as exc:
         print("=" * 60)
         print(f"  [启动失败] 缺少依赖包：{exc.name}")
-        print("  请先运行以下命令安装 CELL·KB v2.0 所需依赖：")
+        print("  请先运行以下命令安装 CELL·KB v2.2 所需依赖：")
         print("      pip install -r requirements.txt")
         print("=" * 60)
         sys.exit(1)
@@ -28,7 +28,7 @@ def main() -> None:
     cfg = load_config()
     url = f"http://{cfg.host}:{cfg.port}"
     print("=" * 60)
-    print("  CELL·KB v2.0 — 电芯研发本地知识库与流式 AI 工作台")
+    print("  CELL·KB v2.2 — 电芯研发本地知识库与流式 AI 工作台")
     print(f"  访问地址: {url}")
     print(f"  知识库目录: {KB_DIR}")
     print(f"  文档总数: {len(KB.docs)} 篇")

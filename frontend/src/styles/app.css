@@ -351,17 +351,45 @@ body,
   padding: 0 6px 12px;
 }
 
+.kb-chat-sidebar-list .ant-conversations {
+  padding: 4px 2px !important;
+}
+
+.kb-chat-sidebar-list .ant-conversations-group-title {
+  padding: 6px 10px 4px;
+  font-size: 11.5px;
+  color: var(--kb-text-muted);
+}
+
+.kb-chat-sidebar-list .ant-conversations-list .ant-conversations-item,
+.kb-chat-sidebar-list .ant-conversations-item {
+  padding: 7px 10px !important;
+  padding-inline-start: 10px !important;
+  height: auto !important;
+  min-height: 0 !important;
+  align-items: flex-start;
+}
+
 .kb-conv-item-label {
   display: flex;
   flex-direction: column;
   min-width: 0;
   line-height: 1.35;
+  flex: 1;
+}
+
+.kb-conv-item-title-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
 }
 
 .kb-conv-item-title {
   font-size: 13px;
   font-weight: 500;
   color: var(--kb-text);
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

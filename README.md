@@ -1,4 +1,4 @@
-# CELL·KB v2.1 — 电芯研发本地知识库与 AI Agent 工作台
+# CELL·KB v2.2 — 电芯研发本地知识库与 AI Agent 工作台
 
 > **外网预编译成熟开源栈 → 浏览器下载 ZIP 入内网 → 内网对话自动沉淀知识并接公司大模型与 OpenCode MCP（数据 100% 不出本机）**
 
@@ -13,12 +13,15 @@
 ## 一、核心特性
 
 1. **全栈成熟开源引擎（外网预编译静态化，公司电脑零 `npm` / 零 `.exe` / 零 Docker）**：
-   - **AI 对话架构**：直接采用蚂蚁集团开源 **`Ant Design X (@ant-design/x)`** + **`use-stick-to-bottom`**（流式输出防抢焦点滚动锁，上滑翻看历史零跳动 + DeepSeek 深度思考折叠面板）+ **动态 `/v1/models` 前端模型秒切**；
-   - **知识库管理架构**：直接集成思源笔记团队开源的 **`Vditor` 编辑器**（全离线内置，支持 Typora 级即时渲染 / 所见即所得 / `Ctrl+V` 贴图直传）+ **`Ant Design DirectoryTree`** 右键目录管理 + **`cmdk`**（Linear/Raycast 风格全局搜索面板）+ **`d3-force`** 关系图谱；
+   - **AI 对话架构**：采用开源 **`Ant Design X (@ant-design/x)`** + **`use-stick-to-bottom`**（流式输出防抢焦点滚动锁，上滑翻看历史零跳动 + 深度思考折叠面板）+ **动态 `/v1/models` 前端模型秒切**；
+   - **知识库管理架构**：集成开源 **`Vditor` 编辑器**（全离线内置，支持所见即所得即时渲染 / `Ctrl+V` 贴图直传）+ **`Ant Design DirectoryTree`** 右键目录管理 + **`cmdk`**（快捷启动器风格全局搜索面板）+ **`d3-force`** 关系图谱；宽屏 `📖 知识库` 支持目录树与正文/大纲分栏阅读与编辑；
    - **后端与嵌入式 SQL 数据库**：`FastAPI` + `uvicorn` + `httpx` + Python 标准库内置 **`SQLite3`**（**`WAL` 模式持久化全部多轮 AI 会话历史**于 `kb/.chats/`，并启用 C 级 **`FTS5` 全文检索引擎**）；前端静态资源已在 `static/` 预编译完备，**公司电脑无需运行 `npm install`**。
-2. **对话驱动 AI 自动记笔记 + 数据永不丢失护栏**：
-   - **一级双视图自由切换**：顶栏一键切换 **`💬 AI 对话`（整页多会话 Agent 界面）** 与 **`📖 知识库`（精读 + Vditor 编辑 + 右侧停靠伴读分栏）**，双视图共享同一套 SQLite 会话历史；
-   - **聊天自动沉淀内部笔记**：无需手工填表新建——对话中提到新的内部业务口径、评审阈值或实验结论时，AI 自动对比现有目录并在回复下方生成**「📝 知识库写入提议卡片」**，一键确认即落盘 `kb/10-internal/` 或 `kb/20-projects/`；
+2. **双视图精简 AI 工作台 + 对话驱动自动沉淀 + 数据永不丢失护栏**：
+   - **一级双视图自由切换**：顶栏一键切换 **`💬 AI 对话`（整页多会话 Agent 界面）** 与 **`📖 知识库`（宽屏精读 + Vditor 编辑 + 大纲）**，两套视图共享同一套 SQLite 会话历史；文件导入统一整合进 AI 输入框，不再设置独立的导入入口；
+   - **整页 `💬 AI 对话`**：支持历史会话全文搜索、置顶、重命名与新建；划选任意 AI 回复可 **「引用追问」**（将划选段落带入当前输入框继续追问）或 **「侧边快问」**（打开独立上下文的浮动支线窗口，不打断、不污染当前主对话，支持新建、切换历史与展开）；
+   - **宽屏 `📖 知识库`**：右下角提供可拖拽、可缩放的 **`✦ 伴读 AI` 悬浮窗**，自动跟随当前文档绑定的会话（切换文档自动同步对应伴读记录），内置 **`+ 新对话`**、历史会话切换与 **`↗` 展开至整页 AI 对话**；关闭后收起为右下角 `伴读 AI` 悬浮按钮；
+   - **统一附件入口 + 多轮分析 + 自动分类沉淀**：`.xlsx / .pdf / .md / .csv / .txt` 文件可直接在 AI 对话/伴读输入框点击 📎 上传，或拖拽到聊天窗口；解析后挂载到当前会话进行多轮分析，AI 会自动归类并生成知识库写入提议，目标目录为 `kb/10-internal/`、`kb/20-projects/` 或 `kb/99-inbox/`（绝不改动 `kb/00-public/`）；
+   - **精简写入确认卡与补充内部口径**：写入提议卡默认展示 AI 自动判定的目录/目标与正文预览，仅需时点击「修改分类/内容」展开编辑；整页 `💬 AI 对话` 还提供「免确认自动入库」开关。浏览公开文档时可点击 **`补充内部口径`**（或目录树右键「用 AI 补充内部口径」），打开伴读 AI 以引导式提示词口述或拖入资料，AI 自动整理并双链回写到内部笔记；
    - `kb/00-public/` 内置 **21 篇公开电芯原理骨架**（含 100% SOC 满充阳极界面缺陷图谱与 2 幅离线矢量图），默认只读保护；内部修改自动在 `kb/.history/` 保留 20 版快照，删除软移入 `kb/.trash/`。
 
 ---
@@ -31,7 +34,7 @@
 | **Python** | `Python >= 3.10`（已在 `3.12` / `3.13.2` 验证） | 核心运行时 |
 | **Node.js / npm** | **不需要** | 前端零编译构建 |
 | **Web 核心 Python 包** | `fastapi>=0.100.0`, `uvicorn>=0.23.0`, `httpx>=0.25.0` | 运行 Web 工作台与流式 AI 助手必需 |
-| **文档导入可选包** | `openpyxl>=3.1.0`, `pypdf>=3.15.0` | 仅 AI 整理箱导入 `.xlsx`/`.pdf` 时需要 |
+| **对话附件解析可选包** | `openpyxl>=3.1.0`, `pypdf>=3.15.0` | 仅 AI 对话/伴读输入框解析 `.xlsx`/`.pdf` 附件时需要；`.md`/`.csv`/`.txt` 纯文本解析无需额外依赖 |
 | **OpenCode `local` MCP** | **零第三方包（纯标准库）** | 即使不装上述 pip 包，`mcp_server.py` 也能独立运行 |
 | **网络边界** | 仅本机 `127.0.0.1` + 公司大模型内网网关 | 零外网 CDN 依赖，全部内部资料不出本机 |
 
@@ -75,7 +78,7 @@ Copy-Item .env.example .env
 | `KB_HOST` / `KB_PORT` | `127.0.0.1` / `8765` | 本机回环地址与端口（冲突时可改 `8766`） |
 | `LLM_BASE_URL` | *(必填)* | 公司 OpenAI 兼容网关地址（填到 `/v1` 或 `/v1/chat/completions` 均可） |
 | `LLM_API_KEY` | *(必填)* | 公司大模型 Token（仅存本机 `.env`） |
-| `LLM_MODEL` | *(必填)* | 主对话与整理模型名 |
+| `LLM_MODEL` | *(必填)* | 主对话与知识整理/附件分析模型名 |
 | `LLM_ROUTER_MODEL` | *(可选)* | 全库路由选篇用轻量模型（留空则复用主模型） |
 | `LLM_AUTH_HEADER` / `LLM_AUTH_PREFIX` | `Authorization` / `Bearer` | 非标准网关可改为 `api-key` + 空前缀 |
 | `LLM_EXTRA_HEADERS_JSON` | `{}` | 额外请求头 JSON，如 `{"X-App-Id":"xxx"}` |
@@ -87,7 +90,7 @@ Copy-Item .env.example .env
 #### 第 4 步：启动本地工作台并验收
 - **Windows 一键启动**：直接双击根目录 **`start.bat`**（自动读取 `.env` 端口、拉起服务并弹出浏览器）；
 - **命令行启动**：`python app.py`
-- 浏览器访问 **`http://127.0.0.1:8765`**。若已配置大模型，可点击右上角「测接口」验证流式连通性。
+- 浏览器访问 **`http://127.0.0.1:8765`**。若已配置大模型，可按 `AGENTS.md` Step 4 的健康检查命令验证 `/api/llm/test` 连通性（写接口需携带 `X-CellKB-Client: 1`）。
 
 ---
 
@@ -153,7 +156,7 @@ git remote set-url --push origin no_push
 
 当仓库发布了新功能或新的电芯公开文档时，**千万不要删除旧文件夹，也不要手工全选直接覆盖旧目录**（容易覆盖层级或误删 `.env` / 内部笔记）。
 
-考虑到企业终端透明加密软件可能导致 Python 无法直接读取裸 `.zip`，`upgrade_from_zip.py` **同时支持传入「手动解压出来的文件夹」或 `.zip` 压缩包**：
+考虑到企业终端透明加密软件（DLP）可能导致 Python 无法直接读取裸 `.zip`，`upgrade_from_zip.py` **同时支持传入「手动解压出来的文件夹」或 `.zip` 压缩包**；升级时会**自动清理 `static/assets/` 中已被新版取代的旧哈希前端文件**，同时**严格保护 `.env` 与全部内部目录**：
 
 ### 1. 首次过渡升级（如果旧项目根目录里还没有 `upgrade_from_zip.py`）
 1. 浏览器下载最新压缩包：`https://github.com/Galusi/battery-kb-kit/archive/refs/heads/main.zip`
@@ -176,8 +179,8 @@ python upgrade_from_zip.py "D:\Downloads\battery-kb-kit-main.zip"
 2. 重启 `python app.py`（或重新双击 `start.bat`），并在浏览器按 **`Ctrl+Shift+R`** 强刷缓存加载新版前端；
 3. 删除下载目录里用完的临时解压文件夹即可。
 
-- **仅白名单更新**：程序代码、`backend/`、`static/`（含预编译前端）、`frontend/`、`templates/`、`kb/00-public/`、`README.md`、`AGENTS.md`；
-- **代码级绝对保护**：`.env`、`kb/10-internal/`、`kb/20-projects/`、`kb/99-inbox/`、`kb/.history/`、`kb/.trash/`、**`kb/.chats/`（SQLite 历史聊天记录）** **100% 原封不动**。
+- **仅白名单更新**：程序代码、`backend/`、`static/`（含预编译前端，升级时自动清理 `static/assets/` 中旧版残留哈希文件）、`frontend/`、`templates/`、`kb/00-public/`、`README.md`、`AGENTS.md`；
+- **代码级绝对保护**：`.env`（含 `.env.local`）、`kb/10-internal/`、`kb/20-projects/`、`kb/99-inbox/`、`kb/.history/`、`kb/.trash/`、**`kb/.chats/`（SQLite 历史聊天记录）** 与 `kb/INDEX.md` **100% 原封不动**。
 
 > 若此前通过 `git clone` 安装，直接运行 `git pull` 即可（同样完全不触碰内部区与 `.env`）。
 

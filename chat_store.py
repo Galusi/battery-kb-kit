@@ -14,6 +14,39 @@ from typing import Any, Dict, List, Optional
 _MD_CLEAN_RE = re.compile(r"[`*_~#>|]+")
 _WHITESPACE_RE = re.compile(r"\s+")
 _WIKILINK_RE = re.compile(r"\[\[([^\]|#]+)(?:#[^\]|]+)?(?:\|([^\]]+))?\]\]")
+_MATH_BLOCK_RE = re.compile(r"\$\$(.+?)\$\$", re.DOTALL)
+_MATH_BRACKET_RE = re.compile(r"\\\[(.+?)\\\]", re.DOTALL)
+_MATH_PAREN_RE = re.compile(r"\\\((.+?)\\\)", re.DOTALL)
+_MATH_INLINE_RE = re.compile(r"(?<!\\)\$([^$]+?)(?<!\\)\$")
+_TEX_STYLE_RE = re.compile(
+    r"\\(?:text|mathrm|mathbf|mathit|mathsf|mathtt|textrm|textbf|textit|mbox|operatorname)\s*\{([^{}]*)\}"
+)
+_TEX_FRAC_RE = re.compile(r"\\frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}")
+_TEX_SQRT_RE = re.compile(r"\\sqrt\s*\{([^{}]*)\}")
+_TEX_SCRIPT_BRACED_RE = re.compile(r"[_^]\s*\{([^{}]*)\}")
+_TEX_SCRIPT_CHAR_RE = re.compile(r"[_^]\s*([A-Za-z0-9])")
+_TEX_SYMBOL_RE = re.compile(
+    r"\\(times|cdot|div|pm|mp|leq|le|geq|ge|neq|ne|approx|infty|degree)\b"
+)
+_TEX_SYMBOLS = {
+    "times": "×",
+    "cdot": "·",
+    "div": "÷",
+    "pm": "±",
+    "mp": "∓",
+    "leq": "≤",
+    "le": "≤",
+    "geq": "≥",
+    "ge": "≥",
+    "neq": "≠",
+    "ne": "≠",
+    "approx": "≈",
+    "infty": "∞",
+    "degree": "°",
+}
+_TEX_SPACING_RE = re.compile(r"\\(?:qquad|quad)\b|\\[,;:! ]")
+_TEX_ESCAPED_RE = re.compile(r"\\([%&$#_{}])")
+_TEX_COMMAND_RE = re.compile(r"\\([A-Za-z]+)")
 
 
 def _now_iso() -> str:
@@ -34,6 +67,25 @@ def _clean_preview(text: str, max_len: int = 80) -> str:
     s = _WIKILINK_RE.sub(lambda m: (m.group(2) or m.group(1) or "").strip(), text)
     s = re.sub(r"!\[[^\]]*\]\([^)]*\)", " ", s)
     s = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", s)
+    # 1) 去除 LaTeX 数学定界符，保留内部公式文本
+    s = _MATH_BLOCK_RE.sub(r"\1", s)
+    s = _MATH_BRACKET_RE.sub(r"\1", s)
+    s = _MATH_PAREN_RE.sub(r"\1", s)
+    s = _MATH_INLINE_RE.sub(r"\1", s)
+    # 2) 展开常见 TeX 排版命令为可读纯文本
+    for _ in range(3):
+        s = _TEX_STYLE_RE.sub(r"\1", s)
+        s = _TEX_FRAC_RE.sub(r"\1/\2", s)
+        s = _TEX_SCRIPT_BRACED_RE.sub(r"\1", s)
+        s = _TEX_SQRT_RE.sub(r"√\1", s)
+    s = _TEX_SCRIPT_CHAR_RE.sub(r"\1", s)
+    s = _TEX_SYMBOL_RE.sub(lambda m: _TEX_SYMBOLS.get(m.group(1), m.group(0)), s)
+    # 3) 处理间距/转义与残留反斜杠、美元符号和花括号
+    s = s.replace(r"\\", " ")
+    s = _TEX_SPACING_RE.sub(" ", s)
+    s = _TEX_ESCAPED_RE.sub(r"\1", s)
+    s = _TEX_COMMAND_RE.sub(r"\1", s)
+    s = s.replace("\\", "").replace("$", "").replace("{", "").replace("}", "")
     s = _MD_CLEAN_RE.sub(" ", s)
     s = _WHITESPACE_RE.sub(" ", s).strip()
     if len(s) > max_len:

@@ -146,14 +146,16 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
       sessions.map((s) => ({
         key: s.id,
         group: classifySessionGroup(s),
-        icon: s.pinned ? (
-          <Pin size={13} style={{ color: '#f59e0b' }} />
-        ) : s.boundDocPath ? (
-          <BookOpen size={13} style={{ color: '#64748b' }} />
-        ) : undefined,
         label: (
           <div className="kb-conv-item-label">
-            <div className="kb-conv-item-title">{s.title || '新对话'}</div>
+            <div className="kb-conv-item-title-row">
+              {s.pinned ? (
+                <Pin size={12} style={{ color: '#f59e0b', flexShrink: 0 }} />
+              ) : s.boundDocPath ? (
+                <BookOpen size={12} style={{ color: 'var(--kb-text-muted)', flexShrink: 0 }} />
+              ) : null}
+              <span className="kb-conv-item-title">{s.title || '新对话'}</span>
+            </div>
             {s.preview ? <div className="kb-conv-item-preview">{s.preview}</div> : null}
           </div>
         ),

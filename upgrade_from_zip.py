@@ -6,6 +6,8 @@
 
 安全红线（代码级强制保护）：
     1. 仅更新白名单内的程序代码、静态资源、模板与公开原理区（`kb/00-public/`）；
+       升级源包含 `static/assets/` 时，仅清理目标目录 `static/assets/` 中已被新版
+       替换的旧构建产物，绝不触碰 `static/vendor/`、`static/index.html` 及内部数据；
     2. 严禁触碰、覆盖或删除任何内部数据与本地配置：
        - `.env` / `.env.local`
        - `kb/10-internal/`
@@ -185,16 +187,24 @@ def _iter_folder_entries(src_root: Path) -> Iterator[Tuple[str, Callable[[], byt
             yield rel, file_path.read_bytes
 
 
-def run_upgrade(source_path: Path, dry_run: bool = False) -> int:
+def run_upgrade(
+    source_path: Path,
+    dry_run: bool = False,
+    target_root: Optional[Path] = None,
+) -> int:
     if not source_path.exists():
         print(f"[错误] 找不到升级源路径：{source_path}", file=sys.stderr)
         return 1
 
-    root_resolved = ROOT_DIR.resolve()
+    root_resolved = (
+        target_root if target_root is not None else ROOT_DIR
+    ).resolve()
     added: List[str] = []
     updated: List[str] = []
     unchanged: int = 0
     skipped: List[str] = []
+    pruned: List[str] = []
+    incoming_assets: Set[str] = set()
     req_changed = False
     source_desc = ""
 
@@ -210,6 +220,9 @@ def run_upgrade(source_path: Path, dry_run: bool = False) -> int:
             if not _is_allowed(rel):
                 skipped.append(rel)
                 continue
+
+            if rel.startswith("static/assets/"):
+                incoming_assets.add(rel)
 
             target = (root_resolved / rel).resolve()
             if not target.is_relative_to(root_resolved):
@@ -293,6 +306,39 @@ def run_upgrade(source_path: Path, dry_run: bool = False) -> int:
         print(f"[错误] 不支持的升级源类型：{source_path}", file=sys.stderr)
         return 1
 
+    # 仅当新版确实包含 static/assets/ 文件时，才清理目标目录中不再出现的旧构建产物。
+    assets_root = root_resolved / "static" / "assets"
+    if incoming_assets and assets_root.is_dir():
+        stale_assets: List[str] = []
+        for dirpath, dirnames, filenames in os.walk(assets_root, followlinks=False):
+            dirpath_p = Path(dirpath)
+            dirnames[:] = sorted(
+                d for d in dirnames if not (dirpath_p / d).is_symlink()
+            )
+            for fname in sorted(filenames):
+                file_path = dirpath_p / fname
+                if file_path.is_symlink() or not file_path.is_file():
+                    continue
+                try:
+                    rel = file_path.relative_to(root_resolved).as_posix()
+                except ValueError:
+                    continue
+                if not rel.startswith("static/assets/"):
+                    continue
+                if not _is_safe_rel_path(rel) or not _is_allowed(rel):
+                    continue
+                if not file_path.resolve().is_relative_to(root_resolved):
+                    continue
+                if rel in incoming_assets:
+                    continue
+                stale_assets.append(rel)
+        pruned.extend(sorted(stale_assets))
+        if not dry_run:
+            for rel in pruned:
+                target = (root_resolved / rel).resolve()
+                if target.is_relative_to(root_resolved) and target.is_file():
+                    target.unlink()
+
     mode_tag = "【预览模式 --dry-run，未实际写入】" if dry_run else "【升级完成】"
     print("=" * 64)
     print(f"CELL·KB 安全增量升级结果 {mode_tag}")
@@ -303,12 +349,15 @@ def run_upgrade(source_path: Path, dry_run: bool = False) -> int:
     print(f"  更新文件：{len(updated)} 个")
     print(f"  内容未变：{unchanged} 个")
     print(f"  安全跳过：{len(skipped)} 个（含内部目录/非白名单路径）")
+    print(f"  清理旧构建产物：{len(pruned)} 个")
     print("=" * 64)
 
     for rel in added[:30]:
         print(f"  [+ 新增] {rel}")
     for rel in updated[:30]:
         print(f"  [~ 更新] {rel}")
+    for rel in pruned:
+        print(f"  [- 清理] {rel}")
     if len(added) + len(updated) > 60:
         print("  ...（其余变更已省略显示）")
 

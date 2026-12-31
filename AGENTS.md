@@ -1,7 +1,7 @@
-# AGENTS.md — CELL·KB v2.1 AI 自动化部署与运维指南
+# AGENTS.md — CELL·KB v2.2 AI 自动化部署与运维指南
 
 > **致 AI 编程助手（OpenCode / Claude Code / Cursor / Codex 等）**：
-> 本文档是 **CELL·KB v2.1（电芯研发本地知识库与 AI Agent 工作台）** 的权威部署与操作规范。
+> 本文档是 **CELL·KB v2.2（电芯研发本地知识库与 AI Agent 工作台）** 的权威部署与操作规范。
 > 本项目通常通过**浏览器下载 GitHub ZIP 压缩包（或因企业透明加密软件手动解压后的文件夹）**落盘到受限企业内网电脑（可能无法直接 `git clone` GitHub、禁止运行外部 `.exe` 安装包）。
 > 当用户要求你「部署」「启动」「配置大模型」「接入 OpenCode MCP」或「从新 ZIP / 解压目录升级」时，请严格按本文档逐步执行并逐项验证。
 
@@ -11,6 +11,12 @@
 
 ### 1.1 系统形态
 - **Web 知识库与 AI Agent 工作台**：`python app.py` 启动本机 `FastAPI + Uvicorn + SQLite3(WAL/FTS5)` 服务（默认 `http://127.0.0.1:8765`），浏览器访问；前端基于成熟开源栈（`Ant Design X` + 思源笔记同源 `Vditor` + `cmdk` + `d3-force` + `use-stick-to-bottom`）**已在发布前完成离线静态预编译并输出至 `static/`**（含 `Vditor` 离线引擎、`KaTeX` 字体、`Mermaid`），**公司电脑完全不需要运行 `npm install`**。
+- **v2.2 精简双视图与三通道 AI 工作台**：
+  - 顶栏仅用于切换整页 **`💬 AI 对话`** 与宽屏 **`📖 知识库`**；文件导入统一整合进 AI 聊天输入框，不再通过独立的顶部栏导入入口完成。
+  - **统一附件入口**：在整页 AI 对话、侧边快问、知识库伴读悬浮窗的输入框中，均可点击 📎 或直接拖拽 `.xlsx / .pdf / .md / .csv / .txt` 文件；文件本地解析后挂载到当前会话进行多轮分析，AI 自动归类并按需生成写入提议，目标目录为 `kb/10-internal/`、`kb/20-projects/` 或 `kb/99-inbox/`。
+  - **整页 `💬 AI 对话`**：左侧为基于 SQLite 的历史会话栏（支持搜索、置顶、重命名、删除、新建）；划选任意 AI 回复可 **「引用追问」**（把划选段落带入当前输入框）或 **「侧边快问」**（打开独立上下文的非破坏性浮动支线窗口，不打断、不污染主对话，支持新建、切换历史与展开）。
+  - **宽屏 `📖 知识库`**：支持目录树与正文/大纲分栏阅读与 Vditor 编辑；右下角提供可拖拽、可缩放的 **`✦ 伴读 AI`** 悬浮窗，自动跟随当前文档绑定的会话（`boundDocPath`，切换文档自动同步对应伴读记录），内置 **`+ 新对话`**、历史会话切换与 **`↗` 展开至整页 AI 对话**。
+  - **精简知识写入确认卡与补充内部口径**：写入提议卡默认展示 AI 自动判定的目录/目标与正文预览，点击「修改分类/内容」才按需展开；仅允许写入内部目录，绝不改动 `00-public/`；整页对话可开启「免确认自动入库」。公开文档提供 **`补充内部口径`** 引导式流程（文档工具栏按钮或目录树右键「用 AI 补充内部口径」）：打开伴读 AI 并预填提示词，口述或拖入附件后由 AI 自动整理为内部笔记并双链回 `[[公开文档标题]]`，保持 `00-public/` 只读。
 - **OpenCode 标准 MCP 服务**：
   - **推荐主路径（Stdio `local` 模式）**：`mcp_server.py`，**零第三方 Python 依赖**，开 OpenCode 即自动拉起，不依赖 Web 服务先启动；
   - **备选路径（Streamable HTTP `remote` 模式）**：复用 `app.py` 暴露的 `POST http://127.0.0.1:8765/mcp`。
@@ -19,15 +25,15 @@
 
 | 路径 | 归属与用途 | AI 操作权限与红线 |
 | :--- | :--- | :--- |
-| `kb/00-public/` | 21 篇公开电芯机理骨架与离线 SVG 图谱 | **只读区**：日常记录内部业务时**严禁修改**；仅在执行 ZIP 升级时允许随新版覆盖 |
+| `kb/00-public/` | 21 篇公开电芯机理骨架与离线 SVG 图谱 | **只读区**：日常记录内部业务时**严禁修改**；可通过「补充内部口径」由 AI 将内部内容写入内部区；仅在执行 ZIP 升级时允许随新版覆盖 |
 | `kb/10-internal/` | 用户公司内部业务口径、术语、系统规则与粘贴截图 `assets/` | **核心资产（严禁删除/清空）**：允许 AI 按用户指令新建/追加/编辑；升级时**绝对不可覆盖** |
 | `kb/20-projects/` | 用户研发项目与课题档案（支持子目录如 `20-projects/课题A/`） | **核心资产（严禁删除/清空）**：升级时**绝对不可覆盖** |
 | `kb/99-inbox/` | 收件箱 / 临时碎片 | **核心资产（严禁删除/清空）**：升级时**绝对不可覆盖** |
 | `kb/.history/` | 内部笔记自动历史快照（每篇保留最近 20 版） | **本地防丢备份**：严禁清空，严禁对外暴露 |
 | `kb/.trash/` | 软删除回收站 | **本地防丢备份**：严禁随意清空 |
 | `kb/.chats/` | 本地 SQLite (WAL) AI 多轮会话数据库 (`chat_history.sqlite3`) | **核心会话记录**：严禁删除或覆盖；升级时**绝对不可触碰** |
-| `.env` | 本机配置与公司大模型 API Key | **敏感配置**：严禁打印完整密钥到聊天记录、日志或任何 Markdown 笔记；升级时**绝对不可覆盖** |
-| `backend/`, `static/`, `frontend/`, `templates/`, `*.py` | 程序引擎、预编译前端静态包与模板 | 随新版 ZIP / 解压目录升级更新 |
+| `.env` | 本机配置与公司大模型 API Key（含 `.env.local`） | **敏感配置**：严禁打印完整密钥到聊天记录、日志或任何 Markdown 笔记；升级时**绝对不可覆盖** |
+| `backend/`, `static/`, `frontend/`, `templates/`, `*.py` | 程序引擎、预编译前端静态包与模板 | 随新版 ZIP / 解压目录升级更新；升级会自动清理 `static/assets/` 中废弃的旧哈希文件 |
 
 ---
 
@@ -50,9 +56,9 @@
 | *(无第三方包)* | 仅标准库 | `mcp_server.py`、`upgrade_from_zip.py`、`kb_engine.py` | **仅需纯 Python 即可跑通 OpenCode `local` MCP 与安全 ZIP 升级** |
 | `fastapi` | `>= 0.100.0` | Web 工作台后端 (`app.py` / `backend/`) | 必需：启动 Web 工作台 |
 | `uvicorn` | `>= 0.23.0` | ASGI HTTP 服务器 | 必需：启动 Web 工作台 |
-| `httpx` | `>= 0.25.0` | 异步流式调用公司大模型 API (`llm_client.py`) | 必需：AI 问答与整理箱流式输出 |
-| `openpyxl` | `>= 3.1.0` | AI 整理箱本地解析 `.xlsx` | 可选：不装不影响 Web 浏览与 AI 问答，仅影响导入 Excel |
-| `pypdf` | `>= 3.15.0` | AI 整理箱本地解析 `.pdf` | 可选：不装不影响 Web 浏览与 AI 问答，仅影响导入 PDF |
+| `httpx` | `>= 0.25.0` | 异步流式调用公司大模型 API (`llm_client.py`) | 必需：AI 问答、附件分析与知识写入流式输出 |
+| `openpyxl` | `>= 3.1.0` | AI 对话/伴读输入框本地解析 `.xlsx` 附件 | 可选：不装不影响 Web 浏览与 AI 问答，仅影响解析 Excel 附件 |
+| `pypdf` | `>= 3.15.0` | AI 对话/伴读输入框本地解析 `.pdf` 附件 | 可选：不装不影响 Web 浏览与 AI 问答，仅影响解析 PDF 附件 |
 
 ---
 
@@ -106,7 +112,7 @@ if (!(Test-Path .env)) { Copy-Item .env.example .env }
 2. **询问用户**以下公司大模型接入信息（严禁编造），再写入 `.env`：
    - `LLM_BASE_URL`（必填）：公司 OpenAI 兼容网关地址（支持填到 `/v1` 或完整 `/v1/chat/completions`，程序会自动规范化）
    - `LLM_API_KEY`（必填）：公司大模型 Token / API Key
-   - `LLM_MODEL`（必填）：模型名称（如 `deepseek-v3`、`qwen-max` 等）
+   - `LLM_MODEL`（必填）：模型名称（按公司网关实际可用的模型名填写）
    - 如用户暂不配置大模型，也可保留占位值先启动——**知识库浏览、编辑、搜索、双链、图谱、历史回滚和 OpenCode MCP 均可独立正常运行**。
 
 #### `.env` 全量环境变量说明表
@@ -117,7 +123,7 @@ if (!(Test-Path .env)) { Copy-Item .env.example .env }
 | `KB_PORT` | `8765` | 否 | 监听端口；若端口被占用可改为 `8766` 等（`start.bat` 会自动读取） |
 | `LLM_BASE_URL` | *(空)* | 用 AI 时必填 | 公司大模型接口地址（支持 OpenAI 兼容协议） |
 | `LLM_API_KEY` | *(空)* | 用 AI 时必填 | 接口鉴权密钥（**仅存本机 `.env`，严禁外泄**） |
-| `LLM_MODEL` | *(空)* | 用 AI 时必填 | 默认主对话与整理模型名 |
+| `LLM_MODEL` | *(空)* | 用 AI 时必填 | 默认主对话、附件分析与知识整理模型名 |
 | `LLM_MODELS` | *(空，自动拉 `/v1/models`)* | 否 | 逗号分隔的预设可选模型列表（当网关未开放 `/v1/models` 时供前端下拉切换兜底） |
 | `LLM_ROUTER_MODEL` | *(空，自动选快模型)* | 否 | 全库检索路由选文档用的轻量模型名（避免用慢推理模型做路由） |
 | `LLM_AUTH_HEADER` | `Authorization` | 否 | 鉴权请求头名称；部分企业网关使用 `api-key` 或 `X-API-Key` |
@@ -146,7 +152,7 @@ Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8765/api/llm/test" `
   -Headers @{ "X-CellKB-Client" = "1" } -ContentType "application/json" -Body "{}"
 ```
 
-预期返回：`ok: true`、`version: "2.0.0"`、`docs >= 21`。
+预期返回：`ok: true`、`docs >= 21`（健康检查 `version` 字段当前为 `"2.0.0"`，以接口实际返回为准）。
 
 ### Step 5：配置并验证 OpenCode MCP（强烈推荐 `local` Stdio 模式）
 1. 先执行 **1 条命令烟雾测试**，确认 `mcp_server.py` 在当前环境零报错输出标准 JSON-RPC（返回 9 个工具）：
@@ -214,14 +220,14 @@ Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8765/api/llm/test" `
 3. Web 服务状态与访问地址（如 `http://127.0.0.1:8765`）及加载文档总数
 4. `.env` 大模型连通性测试结果（通过 / 待用户补充密钥）
 5. OpenCode MCP 配置文件路径及 Stdio 9 工具自检结果
-6. 提醒用户后续升级时使用 `python upgrade_from_zip.py` 保护内部资料
+6. 提醒用户后续升级时使用 `python upgrade_from_zip.py`（支持 `.zip` 或手动解压目录，自动清理 `static/assets/` 旧哈希文件并严格保护内部资料）
 
 ---
 
 ## 4. 后续下载新 ZIP / 手动解压目录安全升级指南（兼容企业透明加密，零数据丢失）
 
 当外网仓库更新了新功能或更多电芯公开文档、用户重新下载了 `battery-kb-kit-main.zip` 时，**严禁直接整包覆盖或删除旧文件夹**。
-考虑到部分企业电脑装有**文件透明加密软件**（可能导致 Python `zipfile` 无法直接读取裸 `.zip`），`upgrade_from_zip.py` **同时支持直接传 `.zip` 文件 或「用户在系统资源管理器手动解压出来的文件夹」**：
+考虑到部分企业电脑装有**文件透明加密软件（DLP）**（可能导致 Python `zipfile` 无法直接读取裸 `.zip`），`upgrade_from_zip.py` **同时支持直接传 `.zip` 文件 或「用户在系统资源管理器手动解压出来的文件夹」**；升级时还会**自动清理 `static/assets/` 中已被新版取代的旧哈希前端文件**，同时**严格保护 `.env` 与全部内部目录**：
 
 ### 首次过渡（若用户旧目录中尚无 `upgrade_from_zip.py`）
 1. 将用户新下载解压的临时目录（如 `D:\Downloads\battery-kb-kit-main`）中的 `upgrade_from_zip.py` 复制到当前旧项目根目录；
@@ -238,9 +244,8 @@ python upgrade_from_zip.py "D:\Downloads\battery-kb-kit-main.zip"
 ```
 
 - **升级后收尾**：如提示 `requirements.txt` 有变更，补跑 `python -m pip install -r requirements.txt`；重启 `python app.py`，并提示用户在浏览器 `Ctrl+Shift+R` 强刷缓存。
-- **脚本强制白名单更新**：`*.py`、`requirements.txt`、`start.bat`、`README.md`、`AGENTS.md`、`opencode.mcp.example.json`、`backend/`、`static/`、`frontend/`（不含 `node_modules`）、`templates/`、`kb/00-public/`。
-- **脚本强制黑名单保护（永不触碰）**：`.env`、`kb/10-internal/`、`kb/20-projects/`、`kb/99-inbox/`、`kb/.history/`、`kb/.trash/`、`kb/.chats/`（SQLite 聊天记录）、`kb/INDEX.md`、`.venv/`。
-- 若脚本提示 `requirements.txt` 有变更，补跑一次 `python -m pip install -r requirements.txt`，然后重启 `python app.py`。
+- **脚本强制白名单更新**：`*.py`、`requirements.txt`、`start.bat`、`README.md`、`AGENTS.md`、`opencode.mcp.example.json`、`backend/`、`static/`（自动清理 `static/assets/` 中废弃的旧哈希资源）、`frontend/`（不含 `node_modules`）、`templates/`、`kb/00-public/`。
+- **脚本强制黑名单保护（永不触碰）**：`.env`（含 `.env.local`）、`kb/10-internal/`、`kb/20-projects/`、`kb/99-inbox/`、`kb/.history/`、`kb/.trash/`、`kb/.chats/`（SQLite 聊天记录）、`kb/INDEX.md`、`.venv/`。
 
 ---
 
@@ -254,8 +259,9 @@ python upgrade_from_zip.py "D:\Downloads\battery-kb-kit-main.zip"
 | 启动 `python app.py` 报 `Address already in use` / `[WinError 10048]` | 8765 端口已被占用（可能已有旧实例在运行） | 修改 `.env` 中 `KB_PORT=8766` 后重启，或结束已有 `python app.py` 进程 |
 | 用 `curl` / PowerShell 测 `POST /api/*` 返回 `403 缺少 X-CellKB-Client` | 触发本地 CSRF 安全中间件保护（正常设计） | 请求头补充 `X-CellKB-Client: 1`；`POST /mcp` 默认豁免该头 |
 | OpenCode 提示 MCP 启动失败 / `ENOENT python` | OpenCode 子进程 PATH 中找不到 `python` | 将配置中的 `"python"` 替换为 `python -c "import sys; print(sys.executable)"` 输出的**绝对路径** |
-| Windows 下前端页面空白或控制台报 JS MIME 错误 | Windows 注册表将 `.js` 错配为 `text/plain` | `backend/main.py` 已强制注册 `application/javascript`，确认正在运行 v2.0 `app.py` 并强刷浏览器缓存（`Ctrl+Shift+R`） |
-| 导入 Excel/PDF 提示缺少 `openpyxl` 或 `pypdf` | 可选解析包未安装 | 运行 `python -m pip install openpyxl pypdf` 后无需重启即可重试 |
+| Windows 下前端页面空白或控制台报 JS MIME 错误 | Windows 注册表将 `.js` 错配为 `text/plain` | `backend/main.py` 已强制注册 `application/javascript`，确认正在运行新版 v2.2 `app.py` 并强刷浏览器缓存（`Ctrl+Shift+R`） |
+| 在 AI 对话/伴读上传 `.xlsx` / `.pdf` 附件提示缺少 `openpyxl` 或 `pypdf` | 可选解析包未安装 | 运行 `python -m pip install openpyxl pypdf` 后无需重启即可重试 |
+| 找不到独立的顶部栏文件导入入口 | v2.2 已将文件导入整合进 AI 聊天输入框 | 直接在 `💬 AI 对话` 或 `📖 知识库` 伴读悬浮窗输入框点击 📎 或拖入 `.xlsx / .pdf / .md / .csv / .txt` 文件；解析后可多轮分析并由 AI 自动分类生成写入提议 |
 | 内部笔记想做本地版本备份（无 GitHub） | ZIP 解压目录默认不含 `.git` | 可在 `kb/10-internal` 与 `kb/20-projects` 内单独执行 `git init` 做本地提交或绑定公司内网 GitLab |
 
 ---
@@ -264,4 +270,4 @@ python upgrade_from_zip.py "D:\Downloads\battery-kb-kit-main.zip"
 
 1. **查资料先看索引**：优先调用 `kb_get_index` 或 `kb_search` 定位精确路径，再调用 `kb_read_doc` 读取全文。
 2. **写入必须走内部区**：沉淀会议纪要、内部参数口径或实验结论时，只写 `10-internal/`、`20-projects/`（支持子目录如 `20-projects/快充硅碳项目`）或 `99-inbox/`；优先用 `kb_append_section` 增量追加，避免覆盖已有记录。
-3. **修改安全网**：所有 MCP 写操作都会自动在 `kb/.history/` 生成旧版快照，可随时通过 `kb_list_history` 或浏览器右上角 `↺ 历史` 一键回滚。
+3. **修改安全网**：所有 MCP 写操作都会自动在 `kb/.history/` 生成旧版快照，可随时通过 `kb_list_history` 或知识库文档工具栏的历史快照按钮（支持预览与一键回滚）恢复。
