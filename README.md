@@ -151,11 +151,19 @@ git remote set-url --push origin no_push
 
 ## 五、后续优雅升级方式（兼容企业透明加密，100% 不丢内部笔记与会话库）
 
-当仓库发布了新功能或新的电芯公开文档时，**千万不要删除旧文件夹**。
+当仓库发布了新功能或新的电芯公开文档时，**千万不要删除旧文件夹，也不要手工全选直接覆盖旧目录**（容易覆盖层级或误删 `.env` / 内部笔记）。
+
 考虑到企业终端透明加密软件可能导致 Python 无法直接读取裸 `.zip`，`upgrade_from_zip.py` **同时支持传入「手动解压出来的文件夹」或 `.zip` 压缩包**：
 
+### 1. 首次过渡升级（如果旧项目根目录里还没有 `upgrade_from_zip.py`）
+1. 浏览器下载最新压缩包：`https://github.com/Galusi/battery-kb-kit/archive/refs/heads/main.zip`
+2. 用系统右键或公司允许的解压工具，解压到一个**临时目录**（如 `D:\Downloads\battery-kb-kit-main`）；
+3. 先把新解压目录里的 **`upgrade_from_zip.py`** 单独复制到你**现有的旧项目根目录**中；
+4. 在旧项目根目录执行下方第 2 步的命令即可。
+
+### 2. 日常安全增量升级（已有 `upgrade_from_zip.py` 时，2 行命令搞定）
 ```powershell
-# 推荐（完美绕开企业透明加密）：用系统右键把新下载的 zip 解压成文件夹后，传文件夹路径：
+# 推荐（完美绕开企业透明加密）：先右键把新下载的 zip 解压成临时文件夹，再传文件夹路径：
 python upgrade_from_zip.py "D:\Downloads\battery-kb-kit-main" --dry-run
 python upgrade_from_zip.py "D:\Downloads\battery-kb-kit-main"
 
@@ -163,7 +171,12 @@ python upgrade_from_zip.py "D:\Downloads\battery-kb-kit-main"
 python upgrade_from_zip.py "D:\Downloads\battery-kb-kit-main.zip"
 ```
 
-- **仅白名单更新**：程序代码、`backend/`、`static/`（含预编译前端）、`templates/`、`kb/00-public/`、`README.md`、`AGENTS.md`；
+### 3. 升级完成后
+1. 若终端提示 `requirements.txt` 有变化，补跑一次 `python -m pip install -r requirements.txt`；
+2. 重启 `python app.py`（或重新双击 `start.bat`），并在浏览器按 **`Ctrl+Shift+R`** 强刷缓存加载新版前端；
+3. 删除下载目录里用完的临时解压文件夹即可。
+
+- **仅白名单更新**：程序代码、`backend/`、`static/`（含预编译前端）、`frontend/`、`templates/`、`kb/00-public/`、`README.md`、`AGENTS.md`；
 - **代码级绝对保护**：`.env`、`kb/10-internal/`、`kb/20-projects/`、`kb/99-inbox/`、`kb/.history/`、`kb/.trash/`、**`kb/.chats/`（SQLite 历史聊天记录）** **100% 原封不动**。
 
 > 若此前通过 `git clone` 安装，直接运行 `git pull` 即可（同样完全不触碰内部区与 `.env`）。

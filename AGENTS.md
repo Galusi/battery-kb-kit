@@ -223,6 +223,11 @@ Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8765/api/llm/test" `
 当外网仓库更新了新功能或更多电芯公开文档、用户重新下载了 `battery-kb-kit-main.zip` 时，**严禁直接整包覆盖或删除旧文件夹**。
 考虑到部分企业电脑装有**文件透明加密软件**（可能导致 Python `zipfile` 无法直接读取裸 `.zip`），`upgrade_from_zip.py` **同时支持直接传 `.zip` 文件 或「用户在系统资源管理器手动解压出来的文件夹」**：
 
+### 首次过渡（若用户旧目录中尚无 `upgrade_from_zip.py`）
+1. 将用户新下载解压的临时目录（如 `D:\Downloads\battery-kb-kit-main`）中的 `upgrade_from_zip.py` 复制到当前旧项目根目录；
+2. 再执行下方的 `--dry-run` 预览与正式增量升级。
+
+### 标准执行命令
 ```powershell
 # 情况 A（推荐，兼容透明加密）：先右键手动解压到 Downloads\battery-kb-kit-main，再传文件夹路径
 python upgrade_from_zip.py "D:\Downloads\battery-kb-kit-main" --dry-run
@@ -232,6 +237,7 @@ python upgrade_from_zip.py "D:\Downloads\battery-kb-kit-main"
 python upgrade_from_zip.py "D:\Downloads\battery-kb-kit-main.zip"
 ```
 
+- **升级后收尾**：如提示 `requirements.txt` 有变更，补跑 `python -m pip install -r requirements.txt`；重启 `python app.py`，并提示用户在浏览器 `Ctrl+Shift+R` 强刷缓存。
 - **脚本强制白名单更新**：`*.py`、`requirements.txt`、`start.bat`、`README.md`、`AGENTS.md`、`opencode.mcp.example.json`、`backend/`、`static/`、`frontend/`（不含 `node_modules`）、`templates/`、`kb/00-public/`。
 - **脚本强制黑名单保护（永不触碰）**：`.env`、`kb/10-internal/`、`kb/20-projects/`、`kb/99-inbox/`、`kb/.history/`、`kb/.trash/`、`kb/.chats/`（SQLite 聊天记录）、`kb/INDEX.md`、`.venv/`。
 - 若脚本提示 `requirements.txt` 有变更，补跑一次 `python -m pip install -r requirements.txt`，然后重启 `python app.py`。
