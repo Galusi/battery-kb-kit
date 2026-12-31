@@ -176,6 +176,12 @@ export const KbWorkspace: React.FC<KbWorkspaceProps> = ({
   const [saving, setSaving] = useState(false);
   const editorRef = useRef<VditorEditorHandle | null>(null);
   const readerScrollRef = useRef<HTMLDivElement | null>(null);
+  const tocRailRef = useRef<HTMLElement | null>(null);
+
+  // Keep the latest pending anchor in a ref so clearing it after a [[Doc#Section]]
+  // jump never re-triggers the document-switch scroll-to-top reset.
+  const pendingAnchorRef = useRef(pendingSectionAnchor);
+  pendingAnchorRef.current = pendingSectionAnchor;
 
   // Text selection floating "✦ 问 AI" pill
   const [selectionPill, setSelectionPill] = useState<{
@@ -204,11 +210,19 @@ export const KbWorkspace: React.FC<KbWorkspaceProps> = ({
   const [snapPreview, setSnapPreview] = useState<string>('');
   const [restoring, setRestoring] = useState(false);
 
-  // Reset edit mode whenever switching documents
+  // Reset edit mode and scroll position whenever switching documents
   useEffect(() => {
     setIsEditing(false);
     setIsDirty(false);
     setSelectionPill(null);
+    if (pendingAnchorRef.current) return;
+    if (readerScrollRef.current) readerScrollRef.current.scrollTop = 0;
+    if (tocRailRef.current) tocRailRef.current.scrollTop = 0;
+    const rafId = window.requestAnimationFrame(() => {
+      if (readerScrollRef.current) readerScrollRef.current.scrollTop = 0;
+      if (tocRailRef.current) tocRailRef.current.scrollTop = 0;
+    });
+    return () => window.cancelAnimationFrame(rafId);
   }, [activeDoc?.path]);
 
   // Scroll to section anchor when navigating via [[Doc#Section]]
@@ -759,7 +773,7 @@ export const KbWorkspace: React.FC<KbWorkspaceProps> = ({
 
                 {/* Right Sticky TOC Outline */}
                 {tocHeadings.length > 1 ? (
-                  <aside className="kb-toc-rail">
+                  <aside ref={tocRailRef} className="kb-toc-rail">
                     <div className="kb-toc-title">本页大纲</div>
                     <nav className="kb-toc-list">
                       {tocHeadings.map((h) => (
