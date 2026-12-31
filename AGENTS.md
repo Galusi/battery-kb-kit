@@ -1,0 +1,259 @@
+# AGENTS.md — CELL·KB v2.0 AI 自动化部署与运维指南
+
+> **致 AI 编程助手（OpenCode / Claude Code / Cursor / Codex 等）**：
+> 本文档是 **CELL·KB v2.0（电芯研发本地知识库与流式 AI 工作台）** 的权威部署与操作规范。
+> 本项目通常通过**浏览器下载 GitHub ZIP 压缩包**的方式落盘到受限企业内网电脑（可能无法直接 `git clone` GitHub、禁止运行外部 `.exe` 安装包）。
+> 当用户要求你「部署」「启动」「配置大模型」「接入 OpenCode MCP」或「从新 ZIP 升级」时，请严格按本文档逐步执行并逐项验证。
+
+---
+
+## 1. 项目定位与数据安全红线（最高优先级）
+
+### 1.1 系统形态
+- **Web 知识库与流式 AI 工作台**：`python app.py` 启动本机 `FastAPI + Uvicorn` 服务（默认 `http://127.0.0.1:8765`），浏览器访问；前端零构建、100% 离线静态资源（`static/vendor/` 内置 `marked`、`KaTeX` 含字体、`Mermaid`）。
+- **OpenCode 标准 MCP 服务**：
+  - **推荐主路径（Stdio `local` 模式）**：`mcp_server.py`，**零第三方 Python 依赖**，开 OpenCode 即自动拉起，不依赖 Web 服务先启动；
+  - **备选路径（Streamable HTTP `remote` 模式）**：复用 `app.py` 暴露的 `POST http://127.0.0.1:8765/mcp`。
+
+### 1.2 目录所有权与读写红线
+
+| 路径 | 归属与用途 | AI 操作权限与红线 |
+| :--- | :--- | :--- |
+| `kb/00-public/` | 21 篇公开电芯机理骨架与离线 SVG 图谱 | **只读区**：日常记录内部业务时**严禁修改**；仅在执行 ZIP 升级时允许随新版覆盖 |
+| `kb/10-internal/` | 用户公司内部业务口径、术语、系统规则与粘贴截图 `assets/` | **核心资产（严禁删除/清空）**：允许 AI 按用户指令新建/追加/编辑；升级时**绝对不可覆盖** |
+| `kb/20-projects/` | 用户研发项目与课题档案（支持子目录如 `20-projects/课题A/`） | **核心资产（严禁删除/清空）**：升级时**绝对不可覆盖** |
+| `kb/99-inbox/` | 收件箱 / 临时碎片 | **核心资产（严禁删除/清空）**：升级时**绝对不可覆盖** |
+| `kb/.history/` | 内部笔记自动历史快照（每篇保留最近 20 版） | **本地防丢备份**：严禁清空，严禁对外暴露 |
+| `kb/.trash/` | 软删除回收站 | **本地防丢备份**：严禁随意清空 |
+| `.env` | 本机配置与公司大模型 API Key | **敏感配置**：严禁打印完整密钥到聊天记录、日志或任何 Markdown 笔记；升级时**绝对不可覆盖** |
+| `backend/`, `static/`, `templates/`, `*.py` | 程序引擎与模板 | 随新版 ZIP 升级更新 |
+
+---
+
+## 2. 环境前置要求与依赖分级
+
+### 2.1 运行时要求（零编译 / 零 `.exe` / 零 Docker）
+
+| 项目 | 最低要求 | 推荐 / 已验证版本 | 说明 |
+| :--- | :--- | :--- | :--- |
+| **操作系统** | Windows 10/11、macOS、Linux | Windows 11 (PowerShell) | 无需管理员权限，无需安装任何 `.exe` 桌面客户端 |
+| **Python** | `>= 3.10` | `Python 3.12 / 3.13.2` | 核心运行环境；需确保支持 UTF-8 |
+| **Node.js / npm** | **不需要** | — | 前端 100% 原生 JS + 离线 vendor，无需 `npm install` 或打包 |
+| **Docker / 数据库** | **不需要** | — | 纯本地 Markdown 文件 + 内存增量索引 |
+| **网络访问** | 仅本机 `127.0.0.1` + 公司大模型内网网关 | 纯内网可离线运行 | Web 渲染零外网 CDN 依赖 |
+
+### 2.2 Python 依赖分级说明（`requirements.txt`）
+
+| 依赖包 | 版本要求 | 所属模块 | 缺失时的影响 |
+| :--- | :--- | :--- | :--- |
+| *(无第三方包)* | 仅标准库 | `mcp_server.py`、`upgrade_from_zip.py`、`kb_engine.py` | **仅需纯 Python 即可跑通 OpenCode `local` MCP 与安全 ZIP 升级** |
+| `fastapi` | `>= 0.100.0` | Web 工作台后端 (`app.py` / `backend/`) | 必需：启动 Web 工作台 |
+| `uvicorn` | `>= 0.23.0` | ASGI HTTP 服务器 | 必需：启动 Web 工作台 |
+| `httpx` | `>= 0.25.0` | 异步流式调用公司大模型 API (`llm_client.py`) | 必需：AI 问答与整理箱流式输出 |
+| `openpyxl` | `>= 3.1.0` | AI 整理箱本地解析 `.xlsx` | 可选：不装不影响 Web 浏览与 AI 问答，仅影响导入 Excel |
+| `pypdf` | `>= 3.15.0` | AI 整理箱本地解析 `.pdf` | 可选：不装不影响 Web 浏览与 AI 问答，仅影响导入 PDF |
+
+---
+
+## 3. AI 自动化部署标准流水线（Step-by-Step SOP）
+
+当用户要求部署本项目时，请**严格按以下 6 步顺序执行**，每一步都必须用真实命令输出验证结果。
+
+### Step 1：确认项目目录与 Python 绝对路径
+1. 检查当前目录是否包含 `app.py`、`kb_engine.py`、`mcp_server.py`、`requirements.txt`、`kb/00-public/`。
+   - 若用户刚下载了 `battery-kb-kit-main.zip` 且仍留在 `Downloads` 或临时目录，建议先解压并移动到固定工作目录（例如 `D:\work\battery-kb-kit`，避免路径过深或临时文件夹被清理）。
+2. 运行以下检查命令并记录 **`PYTHON_EXE` 的绝对路径**（后续配置 OpenCode MCP 必须使用绝对路径，防止 GUI 环境找不到 `python`）：
+
+```powershell
+python --version
+python -c "import sys; print('PYTHON_EXE=' + sys.executable)"
+```
+
+> 若系统存在多个 Python 或虚拟环境（如 `.venv` / conda），优先选用已安装好业务依赖的那个解释器路径。
+
+### Step 2：检查并安装 Python 依赖
+1. **先探测已安装依赖**（企业电脑往往已装过部分包，避免盲目重装）：
+
+```powershell
+python -c "
+for pkg in ('fastapi', 'uvicorn', 'httpx', 'openpyxl', 'pypdf'):
+    try:
+        __import__(pkg)
+        print(f'[OK] {pkg}')
+    except ImportError:
+        print(f'[MISSING] {pkg}')
+"
+```
+
+2. 若有 `[MISSING]` 包，执行安装（会默认走公司本机已配置的 pip 源 / 内网 PyPI 镜像）：
+
+```powershell
+python -m pip install -r requirements.txt
+```
+
+- **若公司镜像提示权限不足**：改用 `python -m pip install --user -r requirements.txt`；
+- **若提示内网镜像证书不被信任**：询问用户公司 PyPI 镜像域名并附加 `--trusted-host <mirror-host>`；
+- **若公司隔离虚拟环境更稳妥**：可先创建 `python -m venv .venv` 再使用 `.venv\Scripts\python.exe -m pip install -r requirements.txt`（记住同步把 `.venv\Scripts\python.exe` 填入 Step 5 的 OpenCode MCP 配置）。
+
+### Step 3：初始化并配置 `.env`
+1. 若根目录尚无 `.env`，从模板复制（**如果 `.env` 已存在，严禁覆盖**）：
+
+```powershell
+if (!(Test-Path .env)) { Copy-Item .env.example .env }
+```
+
+2. **询问用户**以下公司大模型接入信息（严禁编造），再写入 `.env`：
+   - `LLM_BASE_URL`（必填）：公司 OpenAI 兼容网关地址（支持填到 `/v1` 或完整 `/v1/chat/completions`，程序会自动规范化）
+   - `LLM_API_KEY`（必填）：公司大模型 Token / API Key
+   - `LLM_MODEL`（必填）：模型名称（如 `deepseek-v3`、`qwen-max` 等）
+   - 如用户暂不配置大模型，也可保留占位值先启动——**知识库浏览、编辑、搜索、双链、图谱、历史回滚和 OpenCode MCP 均可独立正常运行**。
+
+#### `.env` 全量环境变量说明表
+
+| 变量名 | 默认值 | 必填 | 作用与企业内网适配说明 |
+| :--- | :--- | :---: | :--- |
+| `KB_HOST` | `127.0.0.1` | 否 | 监听地址；安全起见保持本机回环 `127.0.0.1` |
+| `KB_PORT` | `8765` | 否 | 监听端口；若端口被占用可改为 `8766` 等（`start.bat` 会自动读取） |
+| `LLM_BASE_URL` | *(空)* | 用 AI 时必填 | 公司大模型接口地址（支持 OpenAI 兼容协议） |
+| `LLM_API_KEY` | *(空)* | 用 AI 时必填 | 接口鉴权密钥（**仅存本机 `.env`，严禁外泄**） |
+| `LLM_MODEL` | *(空)* | 用 AI 时必填 | 主对话与整理模型名 |
+| `LLM_ROUTER_MODEL` | *(空，复用主模型)* | 否 | 全库检索路由选文档用的轻量模型名，可显著降低首字延迟 |
+| `LLM_AUTH_HEADER` | `Authorization` | 否 | 鉴权请求头名称；部分企业网关使用 `api-key` 或 `X-API-Key` |
+| `LLM_AUTH_PREFIX` | `Bearer` | 否 | 鉴权值前缀；若网关不需要 `Bearer ` 前缀则设为空值 `LLM_AUTH_PREFIX=` |
+| `LLM_EXTRA_HEADERS_JSON` | `{}` | 否 | 额外自定义请求头 JSON，如 `{"X-App-Id":"xxx","X-Tenant":"yyy"}` |
+| `LLM_TEMPERATURE` | `0.2` | 否 | 生成温度（默认偏严谨，适合工程问答） |
+| `LLM_TIMEOUT_SEC` | `120` | 否 | 流式响应超时秒数 |
+| `LLM_SSL_VERIFY` | `true` | 否 | 企业内网使用自签 HTTPS 证书报 SSL 错误时改为 `false` |
+| `LLM_TRUST_ENV` | `true` | 否 | 若系统环境变量 `HTTP_PROXY/HTTPS_PROXY` 劫持内网大模型请求，改为 `false` |
+
+> 注：`.env` 每次请求动态读取，修改保存后**无需重启 `app.py` 即刻生效**（仅修改 `KB_HOST`/`KB_PORT` 需重启）。
+
+### Step 4：启动 Web 服务与接口健康验收
+1. 启动服务：
+   - 命令行：`python app.py`（后台或独立终端窗口运行）
+   - Windows 一键方式：双击根目录 `start.bat`（自动读取 `.env` 端口、拉起服务并打开浏览器）
+   - 首次启动会自动将 `templates/` 中的 7 份内部业务/课题留白模板复制到空的 `kb/10-internal/`、`kb/20-projects/`、`kb/99-inbox/`（已有文件不会被覆盖）。
+2. 执行健康检查（PowerShell）：
+
+```powershell
+# 1) 检查服务存活、文档数与大模型配置状态
+Invoke-RestMethod -Uri "http://127.0.0.1:8765/api/health"
+
+# 2) 若已配置 .env 大模型，检查公司网关连通性（注意写接口必须携带 X-CellKB-Client: 1）
+Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8765/api/llm/test" `
+  -Headers @{ "X-CellKB-Client" = "1" } -ContentType "application/json" -Body "{}"
+```
+
+预期返回：`ok: true`、`version: "2.0.0"`、`docs >= 21`。
+
+### Step 5：配置并验证 OpenCode MCP（强烈推荐 `local` Stdio 模式）
+1. 先执行 **1 条命令烟雾测试**，确认 `mcp_server.py` 在当前环境零报错输出标准 JSON-RPC（返回 9 个工具）：
+
+```powershell
+'{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}
+{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}' | python mcp_server.py
+```
+
+预期输出两行纯 JSON：第 1 行包含 `"serverInfo": {"name": "cell-kb-mcp", "version": "2.0.0"}`；第 2 行包含 9 个工具（`kb_get_index`, `kb_search`, `kb_read_doc`, `kb_resolve_link`, `kb_create_note`, `kb_append_section`, `kb_edit_note`, `kb_rename_note`, `kb_list_history`）。
+
+2. 将 MCP 配置写入用户的 OpenCode 配置文件（先查找用户本机现有的 `opencode.json` / `~/.config/opencode/opencode.json` / 项目根目录 `opencode.json`，**合并写入 `mcp` 字段，切勿覆盖用户原有配置**）。
+   - **关键细节**：`command` 数组中建议填 Step 1 获取到的**绝对路径**，且 Windows 路径在 JSON 中统一用正斜杠 `/`（如 `D:/work/battery-kb-kit/mcp_server.py`），避免 `\` 转义错误。
+
+- **OpenCode V2 格式（`mcp.servers` + `"disabled": false`）**：
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "cell-kb": {
+        "type": "local",
+        "command": [
+          "C:/Python313/python.exe",
+          "D:/work/battery-kb-kit/mcp_server.py"
+        ],
+        "disabled": false
+      }
+    }
+  }
+}
+```
+
+- **OpenCode V1 兼容格式（`mcp.<name>` + `"enabled": true`）**：
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "cell-kb": {
+      "type": "local",
+      "command": [
+        "C:/Python313/python.exe",
+        "D:/work/battery-kb-kit/mcp_server.py"
+      ],
+      "enabled": true
+    }
+  }
+}
+```
+
+- **备选：`remote` Streamable HTTP 模式**（需保持 `python app.py` 在后台运行）：
+```json
+{
+  "cell-kb": {
+    "type": "remote",
+    "url": "http://127.0.0.1:8765/mcp"
+  }
+}
+```
+
+### Step 6：向用户汇报验收结果清单
+部署完成后，请向用户逐项汇报以下 6 项状态：
+1. 项目安装路径与 Python 解释器版本/路径
+2. 5 项 Python 依赖安装状态（标注可选包 `openpyxl`/`pypdf` 是否就绪）
+3. Web 服务状态与访问地址（如 `http://127.0.0.1:8765`）及加载文档总数
+4. `.env` 大模型连通性测试结果（通过 / 待用户补充密钥）
+5. OpenCode MCP 配置文件路径及 Stdio 9 工具自检结果
+6. 提醒用户后续升级时使用 `python upgrade_from_zip.py` 保护内部资料
+
+---
+
+## 4. 后续下载新 ZIP 安全升级指南（零数据丢失）
+
+当外网仓库更新了新功能或更多电芯公开文档、用户重新下载了 `battery-kb-kit-main.zip` 时，**严禁直接整包覆盖解压**（尽管正常 ZIP 中没有内部文档，但手工误操作或删旧目录极易丢失 `.env` 与 `kb/10-internal/`）。
+
+请按以下两步安全执行：
+
+```powershell
+# 第 1 步：先 dry-run 预览将要更新的文件列表（不会修改任何磁盘文件）
+python upgrade_from_zip.py "D:\Downloads\battery-kb-kit-main.zip" --dry-run
+
+# 第 2 步：确认无误后执行原子增量升级
+python upgrade_from_zip.py "D:\Downloads\battery-kb-kit-main.zip"
+```
+
+- **脚本强制白名单更新**：`*.py`、`requirements.txt`、`start.bat`、`README.md`、`AGENTS.md`、`opencode.mcp.example.json`、`backend/`、`static/`、`templates/`、`kb/00-public/`。
+- **脚本强制黑名单保护（永不触碰）**：`.env`、`kb/10-internal/`、`kb/20-projects/`、`kb/99-inbox/`、`kb/.history/`、`kb/.trash/`、`kb/INDEX.md`、`.venv/`。
+- 若脚本提示 `requirements.txt` 有变更，补跑一次 `python -m pip install -r requirements.txt`，然后重启 `python app.py`。
+
+---
+
+## 5. 常见故障排查决策树（Troubleshooting Matrix）
+
+| 报错现象 / 症状 | 根因定位 | 标准解决方案 |
+| :--- | :--- | :--- |
+| 调用公司大模型报 `SSL: CERTIFICATE_VERIFY_FAILED` | 企业内网网关使用内部 CA 自签 HTTPS 证书 | 在 `.env` 中设置 `LLM_SSL_VERIFY=false`（无需重启服务） |
+| 请求内网大模型超时、报 `502` / `ProxyError` | 系统全局代理劫持了内网域名 | 在 `.env` 中设置 `LLM_TRUST_ENV=false` |
+| 公司大模型返回 `401 Unauthorized` | 网关鉴权头不是标准 `Authorization: Bearer` | 核对公司接口文档，调整 `.env` 的 `LLM_AUTH_HEADER`、`LLM_AUTH_PREFIX` 及 `LLM_EXTRA_HEADERS_JSON`；若响应体字段非标准 OpenAI 格式，按注释微调 `llm_client.py` |
+| 启动 `python app.py` 报 `Address already in use` / `[WinError 10048]` | 8765 端口已被占用（可能已有旧实例在运行） | 修改 `.env` 中 `KB_PORT=8766` 后重启，或结束已有 `python app.py` 进程 |
+| 用 `curl` / PowerShell 测 `POST /api/*` 返回 `403 缺少 X-CellKB-Client` | 触发本地 CSRF 安全中间件保护（正常设计） | 请求头补充 `X-CellKB-Client: 1`；`POST /mcp` 默认豁免该头 |
+| OpenCode 提示 MCP 启动失败 / `ENOENT python` | OpenCode 子进程 PATH 中找不到 `python` | 将配置中的 `"python"` 替换为 `python -c "import sys; print(sys.executable)"` 输出的**绝对路径** |
+| Windows 下前端页面空白或控制台报 JS MIME 错误 | Windows 注册表将 `.js` 错配为 `text/plain` | `backend/main.py` 已强制注册 `application/javascript`，确认正在运行 v2.0 `app.py` 并强刷浏览器缓存（`Ctrl+Shift+R`） |
+| 导入 Excel/PDF 提示缺少 `openpyxl` 或 `pypdf` | 可选解析包未安装 | 运行 `python -m pip install openpyxl pypdf` 后无需重启即可重试 |
+| 内部笔记想做本地版本备份（无 GitHub） | ZIP 解压目录默认不含 `.git` | 可在 `kb/10-internal` 与 `kb/20-projects` 内单独执行 `git init` 做本地提交或绑定公司内网 GitLab |
+
+---
+
+## 6. 日常使用 CELL·KB MCP 工具的最佳实践（供 OpenCode 参考）
+
+1. **查资料先看索引**：优先调用 `kb_get_index` 或 `kb_search` 定位精确路径，再调用 `kb_read_doc` 读取全文。
+2. **写入必须走内部区**：沉淀会议纪要、内部参数口径或实验结论时，只写 `10-internal/`、`20-projects/`（支持子目录如 `20-projects/快充硅碳项目`）或 `99-inbox/`；优先用 `kb_append_section` 增量追加，避免覆盖已有记录。
+3. **修改安全网**：所有 MCP 写操作都会自动在 `kb/.history/` 生成旧版快照，可随时通过 `kb_list_history` 或浏览器右上角 `↺ 历史` 一键回滚。
