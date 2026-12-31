@@ -73,7 +73,7 @@ export function saveCustomModels(models: string[]): void {
 
 export function loadChatMode(): ChatMode {
   const v = safeGet(KEYS.CHAT_MODE);
-  return v === 'kb' || v === 'bm25' || v === 'doc' ? v : 'kb';
+  return v === 'doc' ? 'doc' : 'kb';
 }
 
 export function saveChatMode(mode: ChatMode): void {

@@ -17,17 +17,12 @@ import {
   ArrowRight,
   BookOpen,
   Edit3,
-  FilePlus2,
   FolderInput,
   History,
   Link2,
   Lock,
-  Maximize2,
-  MessageSquare,
   PanelLeftClose,
   PanelLeftOpen,
-  PanelRightClose,
-  PanelRightOpen,
   RotateCcw,
   Save,
   Sparkles,
@@ -45,6 +40,7 @@ import {
   saveDoc,
 } from '../../api/client';
 import type {
+  ChatAttachment,
   ChatMessage,
   ChatMode,
   ChatSession,
@@ -56,6 +52,7 @@ import type {
 } from '../../types';
 import { extractTocHeadings, slugifyHeading } from '../../utils/markdown';
 import { ChatPanel } from '../chat/ChatPanel';
+import { FloatingChatWindow } from '../chat/FloatingChatWindow';
 import { MarkdownRenderer } from '../common/MarkdownRenderer';
 import { KbSidebarTree } from './KbSidebarTree';
 import { VditorEditor, type VditorEditorHandle } from './VditorEditor';
@@ -69,14 +66,16 @@ interface KbWorkspaceProps {
   canGoBack: boolean;
   canGoForward: boolean;
   isDark: boolean;
-  // Shared Chat state for docked Copilot
-  activeSessionId: string;
-  activeSession: ChatSession | null;
-  messages: ChatMessage[];
-  isStreaming: boolean;
-  chatMode: ChatMode;
-  selectedQuote: string;
-  enableKbWrite: boolean;
+  // Document-scoped Floating Companion Chat state
+  companionOpen: boolean;
+  companionSessionId: string;
+  companionSession: ChatSession | null;
+  companionMessages: ChatMessage[];
+  companionStreaming: boolean;
+  companionMode: ChatMode;
+  companionQuote: string;
+  companionDraftPrompt?: string;
+  sessions: ChatSession[];
   autoApplyKb: boolean;
   models: ModelOption[];
   customModels: string[];
@@ -88,17 +87,21 @@ interface KbWorkspaceProps {
   onGoForward: () => void;
   onWikilinkClick: (target: string, section?: string) => void;
   onDocMutated: (openPath?: string) => Promise<void>;
-  onExpandChatFullPage: () => void;
-  onSetSelectedQuote: (quote: string) => void;
-  onClearQuote: () => void;
-  onChangeMode: (mode: ChatMode) => void;
-  onToggleKbWrite: (val: boolean) => void;
+  onSetCompanionOpen: (open: boolean) => void;
+  onNewCompanionSession: () => void;
+  onSelectCompanionSession: (sessionId: string) => void;
+  onExpandCompanionFullPage: () => void;
+  onSetCompanionQuote: (quote: string) => void;
+  onClearCompanionQuote: () => void;
+  onSetCompanionDraftPrompt: (prompt: string) => void;
+  onConsumeCompanionDraftPrompt: () => void;
+  onChangeCompanionMode: (mode: ChatMode) => void;
   onToggleAutoApplyKb: (val: boolean) => void;
   onSelectModel: (model: string) => void;
   onAddCustomModel: (model: string) => void;
   onRefreshModels: () => Promise<void> | void;
-  onSendChat: (question: string) => void;
-  onStopChat: () => void;
+  onSendCompanionChat: (question: string, attachments?: ChatAttachment[]) => void;
+  onStopCompanionChat: () => void;
   onApplyKbAction: (
     sessionId: string,
     messageId: number,
@@ -131,13 +134,15 @@ export const KbWorkspace: React.FC<KbWorkspaceProps> = ({
   canGoBack,
   canGoForward,
   isDark,
-  activeSessionId,
-  activeSession,
-  messages,
-  isStreaming,
-  chatMode,
-  selectedQuote,
-  enableKbWrite,
+  companionOpen,
+  companionSessionId,
+  companionSession,
+  companionMessages,
+  companionStreaming,
+  companionMode,
+  companionQuote,
+  companionDraftPrompt,
+  sessions,
   autoApplyKb,
   models,
   customModels,
@@ -148,21 +153,24 @@ export const KbWorkspace: React.FC<KbWorkspaceProps> = ({
   onGoForward,
   onWikilinkClick,
   onDocMutated,
-  onExpandChatFullPage,
-  onSetSelectedQuote,
-  onClearQuote,
-  onChangeMode,
-  onToggleKbWrite,
+  onSetCompanionOpen,
+  onNewCompanionSession,
+  onSelectCompanionSession,
+  onExpandCompanionFullPage,
+  onSetCompanionQuote,
+  onClearCompanionQuote,
+  onSetCompanionDraftPrompt,
+  onConsumeCompanionDraftPrompt,
+  onChangeCompanionMode,
   onToggleAutoApplyKb,
   onSelectModel,
   onAddCustomModel,
   onRefreshModels,
-  onSendChat,
-  onStopChat,
+  onSendCompanionChat,
+  onStopCompanionChat,
   onApplyKbAction,
 }) => {
   const [leftOpen, setLeftOpen] = useState(true);
-  const [rightOpen, setRightOpen] = useState(true);
   const [isEditing, setIsEditing] = useState(false);
   const [isDirty, setIsDirty] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -352,29 +360,16 @@ export const KbWorkspace: React.FC<KbWorkspaceProps> = ({
     }
   };
 
-  const handleCreateCompanionNote = async (source: { title: string; path: string }) => {
-    const compTitle = `${source.title}-内部口径补充`;
-    try {
-      const res = await createDoc({
-        folder: '10-internal',
-        title: compTitle,
-        summary: `针对公开文档《${source.title}》的公司内部业务口径、评审边界与项目实践补充。`,
-        tags: ['内部口径', '配套补充'],
-        body: `# ${compTitle}\n\n> 关联公开机理文档：[[${source.title}]]\n\n## 公司内部口径与参数边界\n\n- \n\n## 近期项目评审结论与踩坑记录\n\n- \n`,
-      });
-      message.success(`已创建内部配套笔记：${res.doc.title}`);
-      await onDocMutated(res.doc.path);
-      setIsEditing(true);
-    } catch (err) {
-      // If it already exists (409), open it directly
-      const existingPath = `10-internal/${compTitle}.md`;
-      if (err instanceof Error && err.message.includes('已存在')) {
-        message.info('已存在同名内部配套笔记，已为你直接打开');
-        onSelectDoc(existingPath);
-      } else {
-        message.error(err instanceof Error ? err.message : '创建配套笔记失败');
-      }
+  const handleGuideInternalSupplement = (source: { title: string; path: string }) => {
+    if (source.path !== activeDoc?.path) {
+      onSelectDoc(source.path);
     }
+    onSetCompanionOpen(true);
+    onChangeCompanionMode('doc');
+    onSetCompanionDraftPrompt(
+      `针对公开文档《${source.title}》，请帮我记录以下公司内部口径/参数边界并自动沉淀到内部知识库（关联 [[${source.title}]]）：`
+    );
+    message.info('已打开文档伴读悬浮窗，直接口述或拖入附件即可自动整理并双链入库');
   };
 
   const openRenameDialog = (target: { path: string; title: string }) => {
@@ -504,8 +499,8 @@ export const KbWorkspace: React.FC<KbWorkspaceProps> = ({
 
   const handleAskAiWithSelection = () => {
     if (!selectionPill) return;
-    onSetSelectedQuote(selectionPill.text);
-    setRightOpen(true);
+    onSetCompanionQuote(selectionPill.text);
+    onSetCompanionOpen(true);
     setSelectionPill(null);
     window.getSelection()?.removeAllRanges();
   };
@@ -521,10 +516,10 @@ export const KbWorkspace: React.FC<KbWorkspaceProps> = ({
 
   return (
     <div className="kb-workspace-root">
-      <PanelGroup direction="horizontal" autoSaveId="cellkb-v21-layout">
+      <PanelGroup direction="horizontal" autoSaveId="cellkb-v22-kb-layout">
         {leftOpen ? (
           <>
-            <Panel defaultSize={20} minSize={14} maxSize={34} order={1}>
+            <Panel defaultSize={22} minSize={14} maxSize={36} order={1}>
               <KbSidebarTree
                 tree={tree}
                 activePath={activeDoc?.path || ''}
@@ -534,14 +529,14 @@ export const KbWorkspace: React.FC<KbWorkspaceProps> = ({
                 onRenameDoc={(f: TreeFileItem) => openRenameDialog(f)}
                 onOpenHistory={(f: TreeFileItem) => void openHistoryDrawer(f.path)}
                 onDeleteDoc={(f: TreeFileItem) => handleDeleteConfirm(f)}
-                onCreateCompanionDoc={(f: TreeFileItem) => void handleCreateCompanionNote(f)}
+                onCreateCompanionDoc={(f: TreeFileItem) => handleGuideInternalSupplement(f)}
               />
             </Panel>
             <PanelResizeHandle className="kb-resize-handle" />
           </>
         ) : null}
 
-        <Panel defaultSize={rightOpen ? 50 : 80} minSize={32} order={2}>
+        <Panel defaultSize={leftOpen ? 78 : 100} minSize={40} order={2}>
           <div className="kb-doc-pane">
             {/* Document Top Toolbar */}
             <div className="kb-doc-toolbar">
@@ -635,13 +630,13 @@ export const KbWorkspace: React.FC<KbWorkspaceProps> = ({
                         </Tooltip>
                       </>
                     ) : (
-                      <Tooltip title="公开原理区默认只读保护，可一键建立内部配套补充笔记并双向链接">
+                      <Tooltip title="打开伴读 AI，直接口述或拖入资料，自动整理内部口径并双链到本篇公开文档">
                         <Button
                           size="small"
-                          icon={<FilePlus2 size={13} />}
-                          onClick={() => void handleCreateCompanionNote(activeDoc)}
+                          icon={<Sparkles size={13} />}
+                          onClick={() => handleGuideInternalSupplement(activeDoc)}
                         >
-                          建内部补充
+                          补充内部口径
                         </Button>
                       </Tooltip>
                     )}
@@ -669,17 +664,6 @@ export const KbWorkspace: React.FC<KbWorkspaceProps> = ({
                     </Button>
                   </>
                 ) : null}
-
-                <Tooltip title={rightOpen ? '收起伴读 AI 分栏' : '展开伴读 AI 分栏'}>
-                  <Button
-                    size="small"
-                    type={rightOpen ? 'default' : 'text'}
-                    icon={rightOpen ? <PanelRightClose size={14} /> : <PanelRightOpen size={14} />}
-                    onClick={() => setRightOpen((v) => !v)}
-                  >
-                    {rightOpen ? '' : '伴读 AI'}
-                  </Button>
-                </Tooltip>
               </div>
             </div>
 
@@ -796,77 +780,68 @@ export const KbWorkspace: React.FC<KbWorkspaceProps> = ({
             )}
           </div>
         </Panel>
-
-        {rightOpen ? (
-          <>
-            <PanelResizeHandle className="kb-resize-handle" />
-            <Panel defaultSize={30} minSize={22} maxSize={48} order={3}>
-              <div className="kb-copilot-dock">
-                <div className="kb-copilot-header">
-                  <div className="kb-copilot-header-left">
-                    <MessageSquare size={14} className="kb-copilot-icon" />
-                    <span className="kb-copilot-title" title={activeSession?.title || '伴读对话'}>
-                      {activeSession?.title || 'AI 伴读分栏'}
-                    </span>
-                  </div>
-                  <div className="kb-copilot-header-right">
-                    <Tooltip title="无损切换至整页宽屏 AI 对话，继续当前会话">
-                      <Button
-                        size="small"
-                        type="text"
-                        icon={<Maximize2 size={13} />}
-                        onClick={onExpandChatFullPage}
-                      >
-                        展开为整页对话
-                      </Button>
-                    </Tooltip>
-                    <Tooltip title="收起伴读分栏">
-                      <Button
-                        size="small"
-                        type="text"
-                        icon={<X size={14} />}
-                        onClick={() => setRightOpen(false)}
-                      />
-                    </Tooltip>
-                  </div>
-                </div>
-
-                <div className="kb-copilot-body">
-                  <ChatPanel
-                    variant="sidebar"
-                    sessionId={activeSessionId}
-                    messages={messages}
-                    isStreaming={isStreaming}
-                    isDark={isDark}
-                    chatMode={chatMode}
-                    currentDocTitle={activeDoc?.title}
-                    currentDocPath={activeDoc?.path}
-                    selectedQuote={selectedQuote}
-                    enableKbWrite={enableKbWrite}
-                    autoApplyKb={autoApplyKb}
-                    models={models}
-                    customModels={customModels}
-                    selectedModel={selectedModel}
-                    loadingModels={loadingModels}
-                    onChangeMode={onChangeMode}
-                    onClearQuote={onClearQuote}
-                    onToggleKbWrite={onToggleKbWrite}
-                    onToggleAutoApplyKb={onToggleAutoApplyKb}
-                    onSelectModel={onSelectModel}
-                    onAddCustomModel={onAddCustomModel}
-                    onRefreshModels={onRefreshModels}
-                    onSend={onSendChat}
-                    onStop={onStopChat}
-                    onOpenDoc={(p) => guardedSelectDoc(p)}
-                    onWikilinkClick={onWikilinkClick}
-                    onApplyKbAction={onApplyKbAction}
-                  />
-                </div>
-              </div>
-            </Panel>
-          </>
-        ) : null}
       </PanelGroup>
+
+      {/* Document-Scoped Draggable Floating Companion AI Window */}
+      <FloatingChatWindow
+        open={companionOpen}
+        title={
+          companionSession?.title && companionSession.title !== '新对话'
+            ? companionSession.title
+            : activeDoc?.title
+              ? `伴读 · ${activeDoc.title}`
+              : '文档伴读 AI'
+        }
+        subtitle={
+          activeDoc?.title
+            ? companionSession?.boundDocPath && companionSession.boundDocPath !== activeDoc.path
+              ? '当前查看其他历史会话（点击 + 可新开本文档伴读）'
+              : `跟随文档：${activeDoc.title}`
+            : undefined
+        }
+        fabLabel="伴读 AI"
+        showFabWhenClosed={true}
+        isStreaming={companionStreaming}
+        currentSessionId={companionSessionId}
+        sessions={sessions}
+        boundDocPath={activeDoc?.path}
+        onOpen={() => onSetCompanionOpen(true)}
+        onClose={() => onSetCompanionOpen(false)}
+        onNewSession={onNewCompanionSession}
+        onSelectSession={onSelectCompanionSession}
+        onExpandFullPage={onExpandCompanionFullPage}
+      >
+        <ChatPanel
+          variant="sidebar"
+          sessionId={companionSessionId}
+          messages={companionMessages}
+          isStreaming={companionStreaming}
+          isDark={isDark}
+          chatMode={companionMode}
+          currentDocTitle={activeDoc?.title}
+          currentDocPath={activeDoc?.path}
+          selectedQuote={companionQuote}
+          draftPrompt={companionDraftPrompt}
+          autoApplyKb={autoApplyKb}
+          models={models}
+          customModels={customModels}
+          selectedModel={selectedModel}
+          loadingModels={loadingModels}
+          onChangeMode={onChangeCompanionMode}
+          onSetSelectedQuote={onSetCompanionQuote}
+          onClearQuote={onClearCompanionQuote}
+          onConsumeDraftPrompt={onConsumeCompanionDraftPrompt}
+          onToggleAutoApplyKb={onToggleAutoApplyKb}
+          onSelectModel={onSelectModel}
+          onAddCustomModel={onAddCustomModel}
+          onRefreshModels={onRefreshModels}
+          onSend={onSendCompanionChat}
+          onStop={onStopCompanionChat}
+          onOpenDoc={(p) => guardedSelectDoc(p)}
+          onWikilinkClick={onWikilinkClick}
+          onApplyKbAction={onApplyKbAction}
+        />
+      </FloatingChatWindow>
 
       {/* Floating text selection "✦ 问 AI" pill */}
       {selectionPill ? (

@@ -359,7 +359,9 @@ export async function streamChat(
     model: string;
     question: string;
     currentPath?: string;
+    boundDocPath?: string;
     selectedQuote?: string;
+    attachments?: Array<{ name: string; text: string }>;
     history?: Array<{ role: string; content: string }>;
     enableKbWrite: boolean;
   },
@@ -410,48 +412,6 @@ export async function streamChat(
         break;
       case 'error':
         handlers.onError?.(String(payload.message || '流式对话发生错误'));
-        break;
-      default:
-        break;
-    }
-  });
-}
-
-export interface OrganizeStreamHandlers {
-  onStatus?: (message: string) => void;
-  onReasoning?: (chunk: string) => void;
-  onDelta?: (chunk: string) => void;
-  onDone?: () => void;
-  onError?: (message: string) => void;
-}
-
-export async function streamOrganize(
-  req: { rawNotes: string; folder: string; model: string },
-  handlers: OrganizeStreamHandlers,
-  signal?: AbortSignal
-): Promise<void> {
-  const resp = await apiFetch('/api/organize/stream', {
-    method: 'POST',
-    body: JSON.stringify(req),
-    signal,
-  });
-
-  await consumeSseStream(resp, (eventName, payload) => {
-    switch (eventName) {
-      case 'status':
-        handlers.onStatus?.(String(payload.message || ''));
-        break;
-      case 'reasoning':
-        handlers.onReasoning?.(String(payload.content || ''));
-        break;
-      case 'delta':
-        handlers.onDelta?.(String(payload.content || ''));
-        break;
-      case 'done':
-        handlers.onDone?.();
-        break;
-      case 'error':
-        handlers.onError?.(String(payload.message || '整理失败'));
         break;
       default:
         break;

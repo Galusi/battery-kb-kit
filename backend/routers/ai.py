@@ -277,12 +277,35 @@ async def api_chat_stream(req: ChatStreamRequest) -> StreamingResponse:
         chosen_model = (req.model or "").strip() or cfg.llm_model
         question = (req.question or "").strip()
         current_path = (req.currentPath or "").strip()
+        bound_doc_path = (req.boundDocPath or "").strip() or (
+            current_path if mode == "doc" else ""
+        )
         selected_quote = (req.selectedQuote or "").strip()
+        raw_attachments = req.attachments if isinstance(req.attachments, list) else []
+        attachments_clean: List[Dict[str, Any]] = []
+        for att in raw_attachments[:8]:
+            name = (getattr(att, "name", "") or "").strip()[:160]
+            text = (getattr(att, "text", "") or "").strip()
+            if not name:
+                continue
+            attachments_clean.append(
+                {
+                    "name": name,
+                    "text": text[:12000],
+                    "charCount": len(text),
+                }
+            )
+        if not question and attachments_clean:
+            names_preview = "、".join(a["name"] for a in attachments_clean[:3])
+            question = (
+                f"请帮我分析整理上传的资料（{names_preview}），"
+                "提取核心工程结论与参数，如值得沉淀请自动分类并生成知识库写入提议。"
+            )
         history = req.history if isinstance(req.history, list) else []
         enable_kb_write = bool(req.enableKbWrite)
 
         if not question:
-            yield _sse_event("error", {"message": "请输入问题"})
+            yield _sse_event("error", {"message": "请输入问题或上传附件"})
             return
 
         if not cfg.llm_configured:
@@ -306,7 +329,7 @@ async def api_chat_stream(req: ChatStreamRequest) -> StreamingResponse:
                     title=question[:28].strip() or "新对话",
                     mode=mode,
                     model=chosen_model,
-                    bound_doc_path=current_path if mode == "doc" else "",
+                    bound_doc_path=bound_doc_path,
                 )
                 session_id = session_dict["id"]
             else:
@@ -319,8 +342,8 @@ async def api_chat_stream(req: ChatStreamRequest) -> StreamingResponse:
                     update_kwargs["model"] = chosen_model
                 if mode and session_dict.get("mode") != mode:
                     update_kwargs["mode"] = mode
-                if mode == "doc" and current_path and session_dict.get("boundDocPath") != current_path:
-                    update_kwargs["bound_doc_path"] = current_path
+                if bound_doc_path and session_dict.get("boundDocPath") != bound_doc_path:
+                    update_kwargs["bound_doc_path"] = bound_doc_path
                 if update_kwargs:
                     updated = CHAT_STORE.update_session(session_id, **update_kwargs)
                     if updated:
@@ -328,23 +351,41 @@ async def api_chat_stream(req: ChatStreamRequest) -> StreamingResponse:
 
             yield _sse_event("session", {"session": session_dict})
 
-            if not history and db_messages:
-                history = [
-                    {"role": m["role"], "content": m["content"]}
-                    for m in db_messages[-8:]
-                ]
+            if db_messages:
+                rebuilt_history: List[Dict[str, Any]] = []
+                for m in db_messages[-8:]:
+                    msg_content = str(m.get("content") or "")
+                    msg_atts = m.get("attachments") or []
+                    if m.get("role") == "user" and isinstance(msg_atts, list) and msg_atts:
+                        att_snippets = []
+                        for att in msg_atts[:4]:
+                            aname = str(att.get("name") or "附件")
+                            atext = str(att.get("text") or "")[:2500]
+                            if atext:
+                                att_snippets.append(f"[历史附件：{aname}]\n{atext}")
+                        if att_snippets:
+                            msg_content = f"{msg_content}\n\n" + "\n\n".join(att_snippets)
+                    rebuilt_history.append({"role": m["role"], "content": msg_content})
+                history = rebuilt_history
 
             user_msg = CHAT_STORE.append_message(
                 session_id=session_id,
                 role="user",
                 content=question,
                 selected_quote=selected_quote,
+                attachments=attachments_clean,
                 model=chosen_model,
             )
             user_msg_id = int(user_msg["id"])
 
             KB.refresh()
             selected_paths: List[str] = []
+            retrieval_query = question
+            if attachments_clean:
+                att_hint = " ".join(
+                    f"{a['name']} {a['text'][:400]}" for a in attachments_clean[:3]
+                )
+                retrieval_query = f"{question}\n{att_hint}"[:1600]
 
             if mode == "doc" and current_path and current_path in KB.docs:
                 selected_paths = [current_path]
@@ -352,22 +393,22 @@ async def api_chat_stream(req: ChatStreamRequest) -> StreamingResponse:
             elif mode == "bm25":
                 yield _sse_event(
                     "status",
-                    {"stage": "routing", "message": "正在极速 FTS5/BM25 检索全库 Top-5 笔记…"},
+                    {"stage": "routing", "message": "正在检索全库相关笔记…"},
                 )
-                bm25_hits = KB.search(question, limit=5)
+                bm25_hits = KB.search(retrieval_query, limit=5)
                 selected_paths = [h["path"] for h in bm25_hits]
                 if not selected_paths and current_path in KB.docs:
                     selected_paths = [current_path]
             else:
                 yield _sse_event(
                     "status",
-                    {"stage": "routing", "message": "正在查阅全库 INDEX.md 定位相关笔记…"},
+                    {"stage": "routing", "message": "正在智能检索全库相关笔记…"},
                 )
-                bm25_hits = KB.search(question, limit=5)
+                bm25_hits = KB.search(retrieval_query, limit=5)
                 fallback_paths = [h["path"] for h in bm25_hits]
                 selected_paths = await async_route_relevant_docs(
                     cfg=cfg,
-                    question=question,
+                    question=retrieval_query,
                     index_text=KB.get_index_text(),
                     valid_paths=list(KB.docs.keys()),
                     fallback_paths=fallback_paths,
@@ -416,18 +457,22 @@ async def api_chat_stream(req: ChatStreamRequest) -> StreamingResponse:
             if enable_kb_write:
                 internal_catalog = _build_internal_kb_catalog(max_chars=2500)
                 system_prompt += (
-                    "\n\n【对话驱动知识库自动沉淀协议】\n"
-                    "仅当用户在对话中提供了新的公司内部业务口径、评审结论、测试阈值、项目实验记录，"
-                    "或者明确要求“记下来/存入知识库/补充到笔记”时，才触发知识写入提议（纯通用原理闲聊问答绝对不要滥发写入提议）：\n"
+                    "\n\n【对话驱动知识库自动分类与沉淀协议】\n"
+                    "当用户在对话中提供了公司内部业务口径、评审结论、测试阈值、项目实验记录、上传了待整理的内部文档/表格，"
+                    "或者明确要求“记下来/整理存库/补充到笔记”时，请自动完成分类与结构化整理并触发写入提议（纯通用原理闲聊问答绝对不要滥发写入提议）：\n"
                     "1. 请先用清晰自然的 Markdown 回答用户。\n"
                     "2. 然后在回答**最末尾**附带 1 个（或按需多个）`<kb_action>JSON对象</kb_action>` 标签，JSON 格式严格为：\n"
                     '   `{"type": "append" | "create", "folder": "10-internal" | "20-projects" | "99-inbox", '
                     '"path": "10-internal/目标已有文件.md (type为append时必填)", '
                     '"title": "笔记或追加小节标题", "summary": "一句话摘要", '
                     '"tags": ["标签1", "标签2"], "content": "规范的 Markdown 正文，可含表格、公式及 [[关联文档标题]] 双链"}`\n'
-                    "3. 优先对比下方【现有内部笔记目录】：若主题契合已有内部笔记，优先使用 `\"type\": \"append\"` 增量追加到该 `path`；"
+                    "3. **目录自动分类准则（无需向用户反问存哪里，直接自主判断）**：\n"
+                    "   - `10-internal`：长期复用的公司内部标准、工艺参数窗口、测试与仿真口径、设备/MES/系统字典、术语缩写、公开机理的内部补充；\n"
+                    "   - `20-projects`：带具体电芯型号/课题名/批次的实验数据、评审纪要、阶段总结、失效分析排查记录；\n"
+                    "   - `99-inbox`：一时难以归类的临时想法或零散碎片。\n"
+                    "4. 优先对比下方【现有内部笔记目录】：若主题契合已有内部笔记，优先使用 `\"type\": \"append\"` 增量追加到该 `path`；"
                     "若是全新课题或业务模块则使用 `\"type\": \"create\"`。\n"
-                    "4. 严禁针对 `00-public/` 公开原理区发起任何写入提议。\n\n"
+                    "5. 严禁针对 `00-public/` 公开原理区发起任何写入提议。\n\n"
                     f"【现有内部笔记目录】\n{internal_catalog}"
                 )
 
@@ -458,6 +503,19 @@ async def api_chat_stream(req: ChatStreamRequest) -> StreamingResponse:
             user_parts = [f"【知识库参考文档】\n{context_text}"]
             if selected_quote:
                 user_parts.append(f"【用户划选重点段落】\n{selected_quote[:4000]}")
+            if attachments_clean:
+                att_blocks: List[str] = []
+                att_budget = 28000
+                for att in attachments_clean:
+                    if att_budget <= 0:
+                        break
+                    body = att["text"][: min(12000, att_budget)]
+                    att_budget -= len(body)
+                    att_blocks.append(f"--- 附件：{att['name']} ---\n{body}")
+                if att_blocks:
+                    user_parts.append(
+                        "【用户上传的附件原文】\n" + "\n\n".join(att_blocks)
+                    )
             user_parts.append(f"【用户问题】\n{question}")
 
             messages.append({"role": "user", "content": "\n\n".join(user_parts)})

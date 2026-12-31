@@ -8,6 +8,7 @@ import {
   Eye,
   FilePlus2,
   FileUp,
+  FolderOpen,
   X,
 } from 'lucide-react';
 import { MarkdownRenderer } from '../common/MarkdownRenderer';
@@ -42,6 +43,12 @@ const FOLDER_OPTIONS = [
   { label: '20-projects（课题与流程专题）', value: '20-projects' },
   { label: '99-inbox（收件箱 / 碎片）', value: '99-inbox' },
 ];
+
+const FOLDER_SHORT_LABEL: Record<string, string> = {
+  '10-internal': '内部业务沉淀',
+  '20-projects': '课题与流程专题',
+  '99-inbox': '收件箱',
+};
 
 export const KbActionCard: React.FC<KbActionCardProps> = ({
   action,
@@ -150,25 +157,38 @@ export const KbActionCard: React.FC<KbActionCardProps> = ({
 
   const typeLabel =
     actionType === 'create'
-      ? '新建内部笔记'
+      ? '新建笔记'
       : actionType === 'overwrite'
-        ? '更新内部笔记'
-        : '追加至已有笔记';
+        ? '更新笔记'
+        : '追加至已有';
+
+  const resolvedDestDisplay =
+    actionType !== 'create' && targetPath.trim()
+      ? targetPath.trim()
+      : `${folder}/${(title || '未命名笔记').trim()}.md`;
+  const folderShort = FOLDER_SHORT_LABEL[folder] || folder;
 
   return (
     <div className="kb-action-card kb-action-pending">
       <div className="kb-action-header">
-        <div className="kb-action-header-left">
-          <Tag
-            color={actionType === 'create' ? 'blue' : 'cyan'}
-            icon={actionType === 'create' ? <FilePlus2 size={12} /> : <FileUp size={12} />}
-            className="kb-action-type-tag"
-          >
-            {typeLabel}
-          </Tag>
-          <span className="kb-action-card-title">
-            {title || targetPath || 'AI 知识库写入提议'}
-          </span>
+        <div className="kb-action-header-main">
+          <div className="kb-action-header-left">
+            <Tag
+              color={actionType === 'create' ? 'blue' : 'cyan'}
+              icon={actionType === 'create' ? <FilePlus2 size={12} /> : <FileUp size={12} />}
+              className="kb-action-type-tag"
+            >
+              {typeLabel}
+            </Tag>
+            <span className="kb-action-card-title">
+              {title || targetPath || 'AI 知识库写入提议'}
+            </span>
+          </div>
+          <div className="kb-action-dest-line">
+            <FolderOpen size={12} />
+            <span>AI 已自动归类至「{folderShort}」</span>
+            <code className="kb-action-dest-code">{resolvedDestDisplay}</code>
+          </div>
         </div>
         <Button
           size="small"
@@ -176,58 +196,55 @@ export const KbActionCard: React.FC<KbActionCardProps> = ({
           icon={editing ? <Eye size={13} /> : <Edit3 size={13} />}
           onClick={() => setEditing((v) => !v)}
         >
-          {editing ? '预览内容' : '编辑内容'}
+          {editing ? '完成修改' : '修改分类/内容'}
         </Button>
-      </div>
-
-      <div className="kb-action-meta-grid">
-        <div className="kb-action-meta-field">
-          <label>写入方式</label>
-          <Select
-            size="small"
-            value={actionType}
-            onChange={(v) => setActionType(v)}
-            options={[
-              { label: '追加至已有笔记', value: 'append' },
-              { label: '新建内部笔记', value: 'create' },
-              { label: '覆写内部笔记', value: 'overwrite' },
-            ]}
-          />
-        </div>
-        <div className="kb-action-meta-field">
-          <label>目标目录</label>
-          <Select
-            size="small"
-            value={folder}
-            onChange={(v) => setFolder(v)}
-            options={FOLDER_OPTIONS}
-          />
-        </div>
-        <div className="kb-action-meta-field kb-action-meta-wide">
-          <label>{actionType === 'create' ? '笔记标题' : '追加小节 / 标题'}</label>
-          <Input
-            size="small"
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            placeholder="输入标题…"
-          />
-        </div>
-        {actionType !== 'create' ? (
-          <div className="kb-action-meta-field kb-action-meta-wide">
-            <label>目标文件路径（留空则按标题新建）</label>
-            <Input
-              size="small"
-              value={targetPath}
-              onChange={(e) => setTargetPath(e.target.value)}
-              placeholder="例如 10-internal/内部术语与缩写词典.md"
-            />
-          </div>
-        ) : null}
       </div>
 
       {editing ? (
         <div className="kb-action-edit-area">
-          <div className="kb-action-meta-grid" style={{ marginBottom: 8 }}>
+          <div className="kb-action-meta-grid">
+            <div className="kb-action-meta-field">
+              <label>写入方式</label>
+              <Select
+                size="small"
+                value={actionType}
+                onChange={(v) => setActionType(v)}
+                options={[
+                  { label: '追加至已有笔记', value: 'append' },
+                  { label: '新建内部笔记', value: 'create' },
+                  { label: '覆写内部笔记', value: 'overwrite' },
+                ]}
+              />
+            </div>
+            <div className="kb-action-meta-field">
+              <label>目标目录</label>
+              <Select
+                size="small"
+                value={folder}
+                onChange={(v) => setFolder(v)}
+                options={FOLDER_OPTIONS}
+              />
+            </div>
+            <div className="kb-action-meta-field kb-action-meta-wide">
+              <label>{actionType === 'create' ? '笔记标题' : '追加小节 / 标题'}</label>
+              <Input
+                size="small"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="输入标题…"
+              />
+            </div>
+            {actionType !== 'create' ? (
+              <div className="kb-action-meta-field kb-action-meta-wide">
+                <label>目标文件路径（留空则按标题新建）</label>
+                <Input
+                  size="small"
+                  value={targetPath}
+                  onChange={(e) => setTargetPath(e.target.value)}
+                  placeholder="例如 10-internal/内部术语与缩写词典.md"
+                />
+              </div>
+            ) : null}
             <div className="kb-action-meta-field kb-action-meta-wide">
               <label>一句话摘要</label>
               <Input
@@ -256,13 +273,18 @@ export const KbActionCard: React.FC<KbActionCardProps> = ({
         </div>
       ) : (
         <div className="kb-action-preview">
-          {(action.tags || []).length > 0 ? (
+          {summary ? <div className="kb-action-summary-text">{summary}</div> : null}
+          {tagsText.trim() ? (
             <div className="kb-action-tags">
-              {action.tags.map((t) => (
-                <Tag key={t} bordered={false}>
-                  #{t}
-                </Tag>
-              ))}
+              {tagsText
+                .split(/[,，\s]+/)
+                .map((t) => t.trim())
+                .filter(Boolean)
+                .map((t) => (
+                  <Tag key={t} bordered={false}>
+                    #{t}
+                  </Tag>
+                ))}
             </div>
           ) : null}
           <MarkdownRenderer

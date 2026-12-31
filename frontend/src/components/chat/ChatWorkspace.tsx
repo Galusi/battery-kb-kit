@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Conversations, type Conversation } from '@ant-design/x';
 import { Button, Empty, Input, Modal, Tooltip, message } from 'antd';
 import {
+  BookOpen,
   Edit3,
   MessageSquarePlus,
   PanelLeftClose,
@@ -12,7 +13,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { ChatPanel } from './ChatPanel';
-import type { ChatMessage, ChatMode, ChatSession, ModelOption } from '../../types';
+import type { ChatAttachment, ChatMessage, ChatMode, ChatSession, ModelOption } from '../../types';
 
 interface ChatWorkspaceProps {
   sessions: ChatSession[];
@@ -25,7 +26,7 @@ interface ChatWorkspaceProps {
   currentDocTitle?: string;
   currentDocPath?: string;
   selectedQuote: string;
-  enableKbWrite: boolean;
+  draftPrompt?: string;
   autoApplyKb: boolean;
   models: ModelOption[];
   customModels: string[];
@@ -38,13 +39,15 @@ interface ChatWorkspaceProps {
   onRenameSession: (sessionId: string, title: string) => Promise<void>;
   onDeleteSession: (sessionId: string) => Promise<void>;
   onChangeMode: (mode: ChatMode) => void;
+  onSetSelectedQuote: (quote: string) => void;
   onClearQuote: () => void;
-  onToggleKbWrite: (val: boolean) => void;
+  onSideAsk: (quote: string) => void;
+  onConsumeDraftPrompt?: () => void;
   onToggleAutoApplyKb: (val: boolean) => void;
   onSelectModel: (model: string) => void;
   onAddCustomModel: (model: string) => void;
   onRefreshModels: () => Promise<void> | void;
-  onSend: (question: string) => void;
+  onSend: (question: string, attachments?: ChatAttachment[]) => void;
   onStop: () => void;
   onOpenDoc: (path: string) => void;
   onWikilinkClick: (target: string, section?: string) => void;
@@ -92,7 +95,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
   currentDocTitle,
   currentDocPath,
   selectedQuote,
-  enableKbWrite,
+  draftPrompt,
   autoApplyKb,
   models,
   customModels,
@@ -105,8 +108,10 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
   onRenameSession,
   onDeleteSession,
   onChangeMode,
+  onSetSelectedQuote,
   onClearQuote,
-  onToggleKbWrite,
+  onSideAsk,
+  onConsumeDraftPrompt,
   onToggleAutoApplyKb,
   onSelectModel,
   onAddCustomModel,
@@ -141,7 +146,11 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
       sessions.map((s) => ({
         key: s.id,
         group: classifySessionGroup(s),
-        icon: s.pinned ? <Pin size={13} style={{ color: '#f59e0b' }} /> : undefined,
+        icon: s.pinned ? (
+          <Pin size={13} style={{ color: '#f59e0b' }} />
+        ) : s.boundDocPath ? (
+          <BookOpen size={13} style={{ color: '#64748b' }} />
+        ) : undefined,
         label: (
           <div className="kb-conv-item-label">
             <div className="kb-conv-item-title">{s.title || '新对话'}</div>
@@ -294,15 +303,17 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
           currentDocTitle={currentDocTitle}
           currentDocPath={currentDocPath}
           selectedQuote={selectedQuote}
-          enableKbWrite={enableKbWrite}
+          draftPrompt={draftPrompt}
           autoApplyKb={autoApplyKb}
           models={models}
           customModels={customModels}
           selectedModel={selectedModel}
           loadingModels={loadingModels}
           onChangeMode={onChangeMode}
+          onSetSelectedQuote={onSetSelectedQuote}
           onClearQuote={onClearQuote}
-          onToggleKbWrite={onToggleKbWrite}
+          onSideAsk={onSideAsk}
+          onConsumeDraftPrompt={onConsumeDraftPrompt}
           onToggleAutoApplyKb={onToggleAutoApplyKb}
           onSelectModel={onSelectModel}
           onAddCustomModel={onAddCustomModel}

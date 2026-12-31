@@ -1,6 +1,6 @@
 export type ActiveView = 'chat' | 'kb';
 export type ThemeMode = 'light' | 'dark';
-export type ChatMode = 'kb' | 'bm25' | 'doc';
+export type ChatMode = 'kb' | 'doc';
 export type SearchScope = 'all' | 'public' | 'internal';
 export type DocScope = 'public' | 'internal';
 
@@ -157,6 +157,13 @@ export interface ChatSession {
   updatedAt: string;
 }
 
+export interface ChatAttachment {
+  id?: string;
+  name: string;
+  text: string;
+  charCount?: number;
+}
+
 export interface ChatMessage {
   id: number;
   localId?: string;
@@ -164,6 +171,7 @@ export interface ChatMessage {
   role: 'user' | 'assistant';
   content: string;
   selectedQuote?: string;
+  attachments?: ChatAttachment[];
   reasoning?: string;
   reasoningSec?: number;
   sources?: ChatSource[];

@@ -2,13 +2,12 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { XProvider } from '@ant-design/x';
 import { Button, ConfigProvider, Segmented, Tooltip, message, theme } from 'antd';
 import {
-  BookOpen,
   BatteryCharging,
+  BookOpen,
   MessageSquare,
   Moon,
   Network,
   Search,
-  Sparkles,
   Sun,
 } from 'lucide-react';
 import {
@@ -24,13 +23,15 @@ import {
   streamChat,
   updateChatSession,
 } from './api/client';
+import { ChatPanel } from './components/chat/ChatPanel';
 import { ChatWorkspace } from './components/chat/ChatWorkspace';
+import { FloatingChatWindow } from './components/chat/FloatingChatWindow';
 import { KnowledgeGraphModal } from './components/graph/KnowledgeGraphModal';
 import { KbWorkspace } from './components/kb/KbWorkspace';
-import { OrganizeDrawer } from './components/organize/OrganizeDrawer';
 import { CommandSearchModal } from './components/search/CommandSearchModal';
 import type {
   ActiveView,
+  ChatAttachment,
   ChatMessage,
   ChatMode,
   ChatSession,
@@ -47,7 +48,6 @@ import {
   loadAutoApplyKb,
   loadChatMode,
   loadCustomModels,
-  loadEnableKbWrite,
   loadLastDocPath,
   loadRecentDocs,
   loadSavedModel,
@@ -58,7 +58,6 @@ import {
   saveAutoApplyKb,
   saveChatMode,
   saveCustomModels,
-  saveEnableKbWrite,
   saveLastDocPath,
   saveModel,
   saveTheme,
@@ -83,10 +82,9 @@ export const App: React.FC = () => {
   const [themeMode, setThemeMode] = useState<ThemeMode>(loadSavedTheme);
   const isDark = themeMode === 'dark';
 
-  // Modals / Drawers
+  // Modals
   const [searchOpen, setSearchOpen] = useState(false);
   const [graphOpen, setGraphOpen] = useState(false);
-  const [organizeOpen, setOrganizeOpen] = useState(false);
 
   // Knowledge Base state
   const [tree, setTree] = useState<TreeResponse | null>(null);
@@ -98,25 +96,45 @@ export const App: React.FC = () => {
   const [navIndex, setNavIndex] = useState<number>(-1);
   const fingerprintRef = useRef<string>('');
 
-  // Models state
+  // Models & global AI preferences
   const [models, setModels] = useState<ModelOption[]>([]);
   const [customModels, setCustomModels] = useState<string[]>(loadCustomModels);
   const [selectedModel, setSelectedModel] = useState<string>(loadSavedModel);
   const [loadingModels, setLoadingModels] = useState(false);
+  const [autoApplyKb, setAutoApplyKb] = useState<boolean>(loadAutoApplyKb);
 
-  // Shared AI Chat state (synced seamlessly between Full-Page Chat and KB Copilot)
+  // Shared SQLite Sessions Catalog
   const [sessions, setSessions] = useState<ChatSession[]>([]);
+  const [sessionsLoaded, setSessionsLoaded] = useState(false);
+  const sessionQueryRef = useRef<string>('');
+
+  // 1) Full-page AI Chat channel (independent global workbench)
   const [activeSessionId, setActiveSessionId] = useState<string>(loadActiveSessionId);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [loadingSession, setLoadingSession] = useState(false);
   const [isStreaming, setIsStreaming] = useState(false);
   const [chatMode, setChatMode] = useState<ChatMode>(loadChatMode);
   const [selectedQuote, setSelectedQuote] = useState<string>('');
-  const [enableKbWrite, setEnableKbWrite] = useState<boolean>(loadEnableKbWrite);
-  const [autoApplyKb, setAutoApplyKb] = useState<boolean>(loadAutoApplyKb);
+  const fullAbortRef = useRef<AbortController | null>(null);
 
-  const streamAbortRef = useRef<AbortController | null>(null);
-  const sessionQueryRef = useRef<string>('');
+  // 2) KB Floating Companion channel (decoupled & auto-follows activeDoc)
+  const [companionOpen, setCompanionOpen] = useState(false);
+  const [companionSessionId, setCompanionSessionId] = useState<string>('');
+  const [companionMessages, setCompanionMessages] = useState<ChatMessage[]>([]);
+  const [companionStreaming, setCompanionStreaming] = useState(false);
+  const [companionMode, setCompanionMode] = useState<ChatMode>('doc');
+  const [companionQuote, setCompanionQuote] = useState<string>('');
+  const [companionDraftPrompt, setCompanionDraftPrompt] = useState<string>('');
+  const companionAbortRef = useRef<AbortController | null>(null);
+  const lastCompanionDocRef = useRef<string>('');
+
+  // 3) Full-page "Side Ask" branch floating channel (non-destructive side questions)
+  const [sideOpen, setSideOpen] = useState(false);
+  const [sideSessionId, setSideSessionId] = useState<string>('');
+  const [sideMessages, setSideMessages] = useState<ChatMessage[]>([]);
+  const [sideStreaming, setSideStreaming] = useState(false);
+  const [sideQuote, setSideQuote] = useState<string>('');
+  const sideAbortRef = useRef<AbortController | null>(null);
 
   // Sync theme to document root
   useEffect(() => {
@@ -222,7 +240,7 @@ export const App: React.FC = () => {
     }
   }, []);
 
-  // Load a specific chat session
+  // Load a session into Full-page chat
   const loadSessionDetail = useCallback(async (sessionId: string) => {
     if (!sessionId) {
       setActiveSessionId('');
@@ -245,6 +263,40 @@ export const App: React.FC = () => {
     }
   }, []);
 
+  // Load a session into KB Companion floating window
+  const loadCompanionSession = useCallback(async (sessionId: string) => {
+    if (!sessionId) {
+      setCompanionSessionId('');
+      setCompanionMessages([]);
+      return;
+    }
+    try {
+      const detail = await getChatSession(sessionId);
+      setCompanionSessionId(detail.session.id);
+      setCompanionMessages(detail.messages || []);
+    } catch {
+      setCompanionSessionId('');
+      setCompanionMessages([]);
+    }
+  }, []);
+
+  // Load a session into Side-Ask floating window
+  const loadSideSession = useCallback(async (sessionId: string) => {
+    if (!sessionId) {
+      setSideSessionId('');
+      setSideMessages([]);
+      return;
+    }
+    try {
+      const detail = await getChatSession(sessionId);
+      setSideSessionId(detail.session.id);
+      setSideMessages(detail.messages || []);
+    } catch {
+      setSideSessionId('');
+      setSideMessages([]);
+    }
+  }, []);
+
   // Initial bootstrap
   useEffect(() => {
     let cancelled = false;
@@ -258,6 +310,7 @@ export const App: React.FC = () => {
       if (cancelled) return;
       fingerprintRef.current = verRes.fingerprint || '';
       setSessions(sessionsRes.sessions || []);
+      setSessionsLoaded(true);
 
       // Restore last opened document or first doc
       if (treeRes) {
@@ -275,7 +328,7 @@ export const App: React.FC = () => {
         }
       }
 
-      // Restore last active chat session if still present
+      // Restore last active full-page chat session if still present
       const savedSid = loadActiveSessionId();
       if (savedSid && sessionsRes.sessions.some((s) => s.id === savedSid)) {
         void loadSessionDetail(savedSid);
@@ -287,6 +340,23 @@ export const App: React.FC = () => {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Auto-follow activeDoc in KB Companion floating window
+  useEffect(() => {
+    if (!sessionsLoaded || !activeDoc?.path) return;
+    if (companionStreaming) return;
+    if (lastCompanionDocRef.current === activeDoc.path) return;
+    lastCompanionDocRef.current = activeDoc.path;
+
+    const matched = sessions.find((s) => s.boundDocPath === activeDoc.path);
+    setCompanionMode('doc');
+    if (matched) {
+      void loadCompanionSession(matched.id);
+    } else {
+      setCompanionSessionId('');
+      setCompanionMessages([]);
+    }
+  }, [activeDoc?.path, sessionsLoaded, sessions, companionStreaming, loadCompanionSession]);
 
   // Lightweight background fingerprint polling for external file edits
   useEffect(() => {
@@ -307,7 +377,7 @@ export const App: React.FC = () => {
     return () => window.clearInterval(timer);
   }, [refreshTree]);
 
-  // Document mutated handler (create/save/rename/delete/restore/apply-action)
+  // Document mutated handler
   const handleDocMutated = useCallback(
     async (nextOpenPath?: string) => {
       const updatedTree = await refreshTree();
@@ -322,7 +392,7 @@ export const App: React.FC = () => {
     [refreshTree, openDoc]
   );
 
-  // Navigate to doc from Chat / Search / Graph (switches to KB view automatically)
+  // Navigate to doc from Chat / Search / Graph
   const handleOpenDocFromAnywhere = useCallback(
     (path: string, section?: string) => {
       handleChangeView('kb');
@@ -373,7 +443,7 @@ export const App: React.FC = () => {
     void openDoc(navHistory[nextIdx], undefined, false);
   }, [canGoForward, navIndex, navHistory, openDoc]);
 
-  // Apply / Dismiss AI KB Action Card
+  // Apply / Dismiss AI KB Action Card (updates all 3 channels consistently)
   const handleApplyKbAction = useCallback(
     async (
       sessionId: string,
@@ -392,7 +462,7 @@ export const App: React.FC = () => {
     ) => {
       try {
         const res = await apiApplyKbAction(sessionId, messageId, payload);
-        setMessages((prev) =>
+        const updateList = (prev: ChatMessage[]) =>
           prev.map((m) => {
             if (m.id !== messageId) return m;
             return {
@@ -401,8 +471,11 @@ export const App: React.FC = () => {
                 a.actionId === payload.actionId ? res.action : a
               ),
             };
-          })
-        );
+          });
+        setMessages(updateList);
+        setCompanionMessages(updateList);
+        setSideMessages(updateList);
+
         if (payload.dismiss) {
           message.info('已忽略该知识写入提议');
         } else {
@@ -419,43 +492,63 @@ export const App: React.FC = () => {
     [refreshTree, activeDoc]
   );
 
-  // Send AI chat message (SSE streaming)
-  const handleSendChat = useCallback(
-    async (question: string) => {
-      const trimmed = question.trim();
-      if (!trimmed || isStreaming) return;
+  // Unified reusable SSE stream executor across Full / Companion / Side channels
+  const executeChannelStream = useCallback(
+    async (opts: {
+      channel: 'full' | 'companion' | 'side';
+      question: string;
+      attachments?: ChatAttachment[];
+      mode: ChatMode;
+      currentPath?: string;
+      boundDocPath?: string;
+      currentSid: string;
+      currentMsgs: ChatMessage[];
+      quoteToSend: string;
+      clearQuote: () => void;
+      abortRef: React.MutableRefObject<AbortController | null>;
+      setSessionId: (sid: string) => void;
+      setMsgs: React.Dispatch<React.SetStateAction<ChatMessage[]>>;
+      setStreaming: (v: boolean) => void;
+    }) => {
+      const cleanAttachments = (opts.attachments || []).filter((a) => a && a.name);
+      let trimmed = opts.question.trim();
+      if (!trimmed && cleanAttachments.length > 0) {
+        const names = cleanAttachments
+          .slice(0, 3)
+          .map((a) => a.name)
+          .join('、');
+        trimmed = `请帮我分析整理上传的资料（${names}），提取核心工程结论与参数，如值得沉淀请自动分类并生成知识库写入提议。`;
+      }
+      if (!trimmed) return;
 
-      streamAbortRef.current?.abort();
+      opts.abortRef.current?.abort();
       const ctrl = new AbortController();
-      streamAbortRef.current = ctrl;
+      opts.abortRef.current = ctrl;
+      opts.clearQuote();
 
-      const quoteToSend = selectedQuote;
-      setSelectedQuote('');
-
-      const tempUserLocalId = `u-${Date.now()}`;
-      const tempAsstLocalId = `a-${Date.now() + 1}`;
-      const currentSid = activeSessionId;
-
-      const historyPayload = messages.slice(-8).map((m) => ({
+      const tempUserLocalId = `u-${opts.channel}-${Date.now()}`;
+      const tempAsstLocalId = `a-${opts.channel}-${Date.now() + 1}`;
+      const historyPayload = opts.currentMsgs.slice(-8).map((m) => ({
         role: m.role,
         content: m.content,
       }));
 
-      setMessages((prev) => [
+      opts.setMsgs((prev) => [
         ...prev,
         {
           id: -1,
           localId: tempUserLocalId,
-          sessionId: currentSid,
+          sessionId: opts.currentSid,
           role: 'user',
           content: trimmed,
-          selectedQuote: quoteToSend,
+          selectedQuote: opts.quoteToSend,
+          attachments: cleanAttachments,
           model: selectedModel,
         },
         {
           id: -2,
           localId: tempAsstLocalId,
-          sessionId: currentSid,
+          sessionId: opts.currentSid,
           role: 'assistant',
           content: '',
           reasoning: '',
@@ -468,13 +561,13 @@ export const App: React.FC = () => {
         },
       ]);
 
-      setIsStreaming(true);
+      opts.setStreaming(true);
 
-      let resolvedSessionId = currentSid;
+      let resolvedSessionId = opts.currentSid;
       let capturedActions: KbAction[] = [];
 
       const patchAssistant = (updater: (m: ChatMessage) => ChatMessage) => {
-        setMessages((prev) =>
+        opts.setMsgs((prev) =>
           prev.map((m) => (m.localId === tempAsstLocalId ? updater(m) : m))
         );
       };
@@ -482,26 +575,28 @@ export const App: React.FC = () => {
       try {
         await streamChat(
           {
-            sessionId: currentSid || '',
-            mode: chatMode,
+            sessionId: opts.currentSid || '',
+            mode: opts.mode,
             model: selectedModel,
             question: trimmed,
-            currentPath: activeDoc?.path || '',
-            selectedQuote: quoteToSend,
+            currentPath: opts.currentPath || '',
+            boundDocPath: opts.boundDocPath || '',
+            selectedQuote: opts.quoteToSend,
+            attachments: cleanAttachments.map((a) => ({ name: a.name, text: a.text })),
             history: historyPayload,
-            enableKbWrite,
+            enableKbWrite: true,
           },
           {
             onSession: (sess) => {
               resolvedSessionId = sess.id;
-              setActiveSessionId(sess.id);
-              saveActiveSessionId(sess.id);
+              opts.setSessionId(sess.id);
+              if (opts.channel === 'full') saveActiveSessionId(sess.id);
               setSessions((prev) => {
                 const exists = prev.some((s) => s.id === sess.id);
                 if (exists) return prev.map((s) => (s.id === sess.id ? sess : s));
                 return [sess, ...prev];
               });
-              setMessages((prev) =>
+              opts.setMsgs((prev) =>
                 prev.map((m) =>
                   m.localId === tempUserLocalId || m.localId === tempAsstLocalId
                     ? { ...m, sessionId: sess.id }
@@ -539,7 +634,7 @@ export const App: React.FC = () => {
               const finalSid = payload.session?.id || resolvedSessionId;
               const finalAsstId = payload.assistantMessageId;
               const finalUserId = payload.userMessageId;
-              setMessages((prev) =>
+              opts.setMsgs((prev) =>
                 prev.map((m) => {
                   if (m.localId === tempUserLocalId && typeof finalUserId === 'number') {
                     return { ...m, id: finalUserId, sessionId: finalSid };
@@ -572,10 +667,15 @@ export const App: React.FC = () => {
                 void refreshSessions();
               }
 
-              // Optional auto-apply internal KB proposals when user opted in
+              // Sync same session if simultaneously visible in another channel
+              if (opts.channel === 'companion' && finalSid && finalSid === activeSessionId) {
+                void loadSessionDetail(finalSid);
+              } else if (opts.channel === 'full' && finalSid && finalSid === companionSessionId) {
+                void loadCompanionSession(finalSid);
+              }
+
               if (
                 autoApplyKb &&
-                enableKbWrite &&
                 finalSid &&
                 typeof finalAsstId === 'number' &&
                 capturedActions.length > 0
@@ -629,31 +729,157 @@ export const App: React.FC = () => {
           }));
         }
       } finally {
-        setIsStreaming(false);
-        streamAbortRef.current = null;
+        opts.setStreaming(false);
+        opts.abortRef.current = null;
       }
     },
     [
-      isStreaming,
-      selectedQuote,
-      activeSessionId,
-      messages,
       selectedModel,
-      chatMode,
-      activeDoc?.path,
-      enableKbWrite,
       autoApplyKb,
+      activeSessionId,
+      companionSessionId,
       refreshSessions,
+      loadSessionDetail,
+      loadCompanionSession,
       handleApplyKbAction,
     ]
   );
 
-  const handleStopChat = useCallback(() => {
-    streamAbortRef.current?.abort();
+  // Channel 1: Full-page Chat send / stop
+  const handleSendFullChat = useCallback(
+    (question: string, attachments?: ChatAttachment[]) => {
+      if (isStreaming) return;
+      void executeChannelStream({
+        channel: 'full',
+        question,
+        attachments,
+        mode: 'kb',
+        currentPath: activeDoc?.path || '',
+        currentSid: activeSessionId,
+        currentMsgs: messages,
+        quoteToSend: selectedQuote,
+        clearQuote: () => setSelectedQuote(''),
+        abortRef: fullAbortRef,
+        setSessionId: setActiveSessionId,
+        setMsgs: setMessages,
+        setStreaming: setIsStreaming,
+      });
+    },
+    [isStreaming, executeChannelStream, activeDoc?.path, activeSessionId, messages, selectedQuote]
+  );
+
+  const handleStopFullChat = useCallback(() => {
+    fullAbortRef.current?.abort();
     setIsStreaming(false);
   }, []);
 
-  // Session management handlers
+  // Channel 2: KB Companion Floating Window send / stop / session controls
+  const handleSendCompanionChat = useCallback(
+    (question: string, attachments?: ChatAttachment[]) => {
+      if (companionStreaming) return;
+      const effectiveMode: ChatMode =
+        companionMode === 'doc' && activeDoc?.path ? 'doc' : 'kb';
+      void executeChannelStream({
+        channel: 'companion',
+        question,
+        attachments,
+        mode: effectiveMode,
+        currentPath: activeDoc?.path || '',
+        boundDocPath: activeDoc?.path || '',
+        currentSid: companionSessionId,
+        currentMsgs: companionMessages,
+        quoteToSend: companionQuote,
+        clearQuote: () => setCompanionQuote(''),
+        abortRef: companionAbortRef,
+        setSessionId: setCompanionSessionId,
+        setMsgs: setCompanionMessages,
+        setStreaming: setCompanionStreaming,
+      });
+    },
+    [
+      companionStreaming,
+      companionMode,
+      activeDoc?.path,
+      executeChannelStream,
+      companionSessionId,
+      companionMessages,
+      companionQuote,
+    ]
+  );
+
+  const handleStopCompanionChat = useCallback(() => {
+    companionAbortRef.current?.abort();
+    setCompanionStreaming(false);
+  }, []);
+
+  const handleNewCompanionSession = useCallback(() => {
+    if (companionStreaming) return;
+    setCompanionSessionId('');
+    setCompanionMessages([]);
+    setCompanionQuote('');
+    setCompanionMode('doc');
+  }, [companionStreaming]);
+
+  const handleExpandCompanionToFullPage = useCallback(() => {
+    if (companionSessionId) {
+      setActiveSessionId(companionSessionId);
+      saveActiveSessionId(companionSessionId);
+      setMessages(companionMessages);
+    }
+    setCompanionOpen(false);
+    handleChangeView('chat');
+  }, [companionSessionId, companionMessages, handleChangeView]);
+
+  // Channel 3: Full-page Side-Ask Floating Window send / stop / triggers
+  const handleTriggerSideAsk = useCallback((quote: string) => {
+    setSideQuote(quote);
+    setSideOpen(true);
+  }, []);
+
+  const handleSendSideChat = useCallback(
+    (question: string, attachments?: ChatAttachment[]) => {
+      if (sideStreaming) return;
+      void executeChannelStream({
+        channel: 'side',
+        question,
+        attachments,
+        mode: 'kb',
+        currentPath: activeDoc?.path || '',
+        currentSid: sideSessionId,
+        currentMsgs: sideMessages,
+        quoteToSend: sideQuote,
+        clearQuote: () => setSideQuote(''),
+        abortRef: sideAbortRef,
+        setSessionId: setSideSessionId,
+        setMsgs: setSideMessages,
+        setStreaming: setSideStreaming,
+      });
+    },
+    [sideStreaming, executeChannelStream, activeDoc?.path, sideSessionId, sideMessages, sideQuote]
+  );
+
+  const handleStopSideChat = useCallback(() => {
+    sideAbortRef.current?.abort();
+    setSideStreaming(false);
+  }, []);
+
+  const handleNewSideSession = useCallback(() => {
+    if (sideStreaming) return;
+    setSideSessionId('');
+    setSideMessages([]);
+    setSideQuote('');
+  }, [sideStreaming]);
+
+  const handleExpandSideToMain = useCallback(() => {
+    if (sideSessionId) {
+      setActiveSessionId(sideSessionId);
+      saveActiveSessionId(sideSessionId);
+      setMessages(sideMessages);
+    }
+    setSideOpen(false);
+  }, [sideSessionId, sideMessages]);
+
+  // Full-page session management handlers
   const handleNewSession = useCallback(() => {
     if (isStreaming) return;
     setActiveSessionId('');
@@ -696,13 +922,21 @@ export const App: React.FC = () => {
           saveActiveSessionId('');
           setMessages([]);
         }
+        if (companionSessionId === sid) {
+          setCompanionSessionId('');
+          setCompanionMessages([]);
+        }
+        if (sideSessionId === sid) {
+          setSideSessionId('');
+          setSideMessages([]);
+        }
         await refreshSessions();
         message.success('会话已删除');
       } catch (err) {
         message.error(err instanceof Error ? err.message : '删除会话失败');
       }
     },
-    [activeSessionId, refreshSessions]
+    [activeSessionId, companionSessionId, sideSessionId, refreshSessions]
   );
 
   // Model & preference handlers
@@ -725,19 +959,19 @@ export const App: React.FC = () => {
     saveChatMode(m);
   }, []);
 
-  const handleToggleKbWrite = useCallback((val: boolean) => {
-    setEnableKbWrite(val);
-    saveEnableKbWrite(val);
-  }, []);
-
   const handleToggleAutoApplyKb = useCallback((val: boolean) => {
     setAutoApplyKb(val);
     saveAutoApplyKb(val);
   }, []);
 
-  const activeSession = useMemo(
-    () => sessions.find((s) => s.id === activeSessionId) || null,
-    [sessions, activeSessionId]
+  const companionSession = useMemo(
+    () => sessions.find((s) => s.id === companionSessionId) || null,
+    [sessions, companionSessionId]
+  );
+
+  const sideSession = useMemo(
+    () => sessions.find((s) => s.id === sideSessionId) || null,
+    [sessions, sideSessionId]
   );
 
   return (
@@ -820,14 +1054,6 @@ export const App: React.FC = () => {
               >
                 图谱
               </Button>
-              <Button
-                size="small"
-                type="text"
-                icon={<Sparkles size={14} />}
-                onClick={() => setOrganizeOpen(true)}
-              >
-                导入整理
-              </Button>
               <Tooltip title={isDark ? '切换亮色模式' : '切换暗色模式'}>
                 <Button
                   size="small"
@@ -842,42 +1068,94 @@ export const App: React.FC = () => {
           {/* Main Workspace Area */}
           <div className="kb-app-body">
             {activeView === 'chat' ? (
-              <ChatWorkspace
-                sessions={sessions}
-                activeSessionId={activeSessionId}
-                messages={messages}
-                loadingSession={loadingSession}
-                isStreaming={isStreaming}
-                isDark={isDark}
-                chatMode={chatMode}
-                currentDocTitle={activeDoc?.title}
-                currentDocPath={activeDoc?.path}
-                selectedQuote={selectedQuote}
-                enableKbWrite={enableKbWrite}
-                autoApplyKb={autoApplyKb}
-                models={models}
-                customModels={customModels}
-                selectedModel={selectedModel}
-                loadingModels={loadingModels}
-                onSearchSessions={(q) => void refreshSessions(q)}
-                onSelectSession={(sid) => void loadSessionDetail(sid)}
-                onNewSession={handleNewSession}
-                onPinSession={handlePinSession}
-                onRenameSession={handleRenameSession}
-                onDeleteSession={handleDeleteSession}
-                onChangeMode={handleChangeMode}
-                onClearQuote={() => setSelectedQuote('')}
-                onToggleKbWrite={handleToggleKbWrite}
-                onToggleAutoApplyKb={handleToggleAutoApplyKb}
-                onSelectModel={handleSelectModel}
-                onAddCustomModel={handleAddCustomModel}
-                onRefreshModels={refreshModels}
-                onSend={(q) => void handleSendChat(q)}
-                onStop={handleStopChat}
-                onOpenDoc={(p) => handleOpenDocFromAnywhere(p)}
-                onWikilinkClick={(t, s) => void handleWikilinkClick(t, s)}
-                onApplyKbAction={handleApplyKbAction}
-              />
+              <>
+                <ChatWorkspace
+                  sessions={sessions}
+                  activeSessionId={activeSessionId}
+                  messages={messages}
+                  loadingSession={loadingSession}
+                  isStreaming={isStreaming}
+                  isDark={isDark}
+                  chatMode={chatMode}
+                  currentDocTitle={activeDoc?.title}
+                  currentDocPath={activeDoc?.path}
+                  selectedQuote={selectedQuote}
+                  autoApplyKb={autoApplyKb}
+                  models={models}
+                  customModels={customModels}
+                  selectedModel={selectedModel}
+                  loadingModels={loadingModels}
+                  onSearchSessions={(q) => void refreshSessions(q)}
+                  onSelectSession={(sid) => void loadSessionDetail(sid)}
+                  onNewSession={handleNewSession}
+                  onPinSession={handlePinSession}
+                  onRenameSession={handleRenameSession}
+                  onDeleteSession={handleDeleteSession}
+                  onChangeMode={handleChangeMode}
+                  onSetSelectedQuote={setSelectedQuote}
+                  onClearQuote={() => setSelectedQuote('')}
+                  onSideAsk={handleTriggerSideAsk}
+                  onToggleAutoApplyKb={handleToggleAutoApplyKb}
+                  onSelectModel={handleSelectModel}
+                  onAddCustomModel={handleAddCustomModel}
+                  onRefreshModels={refreshModels}
+                  onSend={handleSendFullChat}
+                  onStop={handleStopFullChat}
+                  onOpenDoc={(p) => handleOpenDocFromAnywhere(p)}
+                  onWikilinkClick={(t, s) => void handleWikilinkClick(t, s)}
+                  onApplyKbAction={handleApplyKbAction}
+                />
+
+                {/* Full-page Non-Destructive Side-Ask Floating Window */}
+                <FloatingChatWindow
+                  open={sideOpen}
+                  title={
+                    sideSession?.title && sideSession.title !== '新对话'
+                      ? `支线 · ${sideSession.title}`
+                      : '侧边支线快问'
+                  }
+                  subtitle="独立支线上下文，不打断当前主对话"
+                  showFabWhenClosed={false}
+                  isStreaming={sideStreaming}
+                  currentSessionId={sideSessionId}
+                  sessions={sessions}
+                  onOpen={() => setSideOpen(true)}
+                  onClose={() => setSideOpen(false)}
+                  onNewSession={handleNewSideSession}
+                  onSelectSession={(sid) => void loadSideSession(sid)}
+                  onExpandFullPage={handleExpandSideToMain}
+                >
+                  <ChatPanel
+                    variant="sidebar"
+                    isSideAsk={true}
+                    sessionId={sideSessionId}
+                    messages={sideMessages}
+                    isStreaming={sideStreaming}
+                    isDark={isDark}
+                    chatMode="kb"
+                    currentDocTitle={activeDoc?.title}
+                    currentDocPath={activeDoc?.path}
+                    selectedQuote={sideQuote}
+                    autoApplyKb={autoApplyKb}
+                    models={models}
+                    customModels={customModels}
+                    selectedModel={selectedModel}
+                    loadingModels={loadingModels}
+                    onChangeMode={() => undefined}
+                    onSetSelectedQuote={setSideQuote}
+                    onClearQuote={() => setSideQuote('')}
+                    onToggleAutoApplyKb={handleToggleAutoApplyKb}
+                    onSelectModel={handleSelectModel}
+                    onAddCustomModel={handleAddCustomModel}
+                    onRefreshModels={refreshModels}
+                    onSend={handleSendSideChat}
+                    onStop={handleStopSideChat}
+                    onOpenDoc={(p) => handleOpenDocFromAnywhere(p)}
+                    onWikilinkClick={(t, s) => void handleWikilinkClick(t, s)}
+                    onApplyKbAction={handleApplyKbAction}
+                  />
+                </FloatingChatWindow>
+              </>
             ) : (
               <KbWorkspace
                 tree={tree}
@@ -888,13 +1166,15 @@ export const App: React.FC = () => {
                 canGoBack={canGoBack}
                 canGoForward={canGoForward}
                 isDark={isDark}
-                activeSessionId={activeSessionId}
-                activeSession={activeSession}
-                messages={messages}
-                isStreaming={isStreaming}
-                chatMode={chatMode}
-                selectedQuote={selectedQuote}
-                enableKbWrite={enableKbWrite}
+                companionOpen={companionOpen}
+                companionSessionId={companionSessionId}
+                companionSession={companionSession}
+                companionMessages={companionMessages}
+                companionStreaming={companionStreaming}
+                companionMode={companionMode}
+                companionQuote={companionQuote}
+                companionDraftPrompt={companionDraftPrompt}
+                sessions={sessions}
                 autoApplyKb={autoApplyKb}
                 models={models}
                 customModels={customModels}
@@ -905,17 +1185,21 @@ export const App: React.FC = () => {
                 onGoForward={handleGoForward}
                 onWikilinkClick={(t, s) => void handleWikilinkClick(t, s)}
                 onDocMutated={handleDocMutated}
-                onExpandChatFullPage={() => handleChangeView('chat')}
-                onSetSelectedQuote={setSelectedQuote}
-                onClearQuote={() => setSelectedQuote('')}
-                onChangeMode={handleChangeMode}
-                onToggleKbWrite={handleToggleKbWrite}
+                onSetCompanionOpen={setCompanionOpen}
+                onNewCompanionSession={handleNewCompanionSession}
+                onSelectCompanionSession={(sid) => void loadCompanionSession(sid)}
+                onExpandCompanionFullPage={handleExpandCompanionToFullPage}
+                onSetCompanionQuote={setCompanionQuote}
+                onClearCompanionQuote={() => setCompanionQuote('')}
+                onSetCompanionDraftPrompt={setCompanionDraftPrompt}
+                onConsumeCompanionDraftPrompt={() => setCompanionDraftPrompt('')}
+                onChangeCompanionMode={setCompanionMode}
                 onToggleAutoApplyKb={handleToggleAutoApplyKb}
                 onSelectModel={handleSelectModel}
                 onAddCustomModel={handleAddCustomModel}
                 onRefreshModels={refreshModels}
-                onSendChat={(q) => void handleSendChat(q)}
-                onStopChat={handleStopChat}
+                onSendCompanionChat={handleSendCompanionChat}
+                onStopCompanionChat={handleStopCompanionChat}
                 onApplyKbAction={handleApplyKbAction}
               />
             )}
@@ -937,24 +1221,6 @@ export const App: React.FC = () => {
             currentDocPath={activeDoc?.path}
             onClose={() => setGraphOpen(false)}
             onOpenDoc={(p) => handleOpenDocFromAnywhere(p)}
-          />
-
-          {/* Import & Organize Drawer */}
-          <OrganizeDrawer
-            open={organizeOpen}
-            isDark={isDark}
-            models={models}
-            customModels={customModels}
-            selectedModel={selectedModel}
-            loadingModels={loadingModels}
-            onSelectModel={handleSelectModel}
-            onAddCustomModel={handleAddCustomModel}
-            onRefreshModels={refreshModels}
-            onClose={() => setOrganizeOpen(false)}
-            onSavedDoc={async (path) => {
-              await refreshTree();
-              handleOpenDocFromAnywhere(path);
-            }}
           />
         </div>
       </XProvider>

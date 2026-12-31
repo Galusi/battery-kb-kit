@@ -65,6 +65,11 @@ class LLMTestRequest(BaseModel):
     model: str = ""
 
 
+class ChatAttachment(BaseModel):
+    name: str
+    text: str = ""
+
+
 class ChatStreamRequest(BaseModel):
     sessionId: str = Field(
         default="",
@@ -77,10 +82,15 @@ class ChatStreamRequest(BaseModel):
         default="",
         validation_alias=AliasChoices("currentPath", "current_path"),
     )
+    boundDocPath: str = Field(
+        default="",
+        validation_alias=AliasChoices("boundDocPath", "bound_doc_path"),
+    )
     selectedQuote: str = Field(
         default="",
         validation_alias=AliasChoices("selectedQuote", "selected_quote"),
     )
+    attachments: List[ChatAttachment] = Field(default_factory=list)
     history: List[Dict[str, Any]] = Field(default_factory=list)
     enableKbWrite: bool = Field(
         default=True,

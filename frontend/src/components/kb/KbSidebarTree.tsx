@@ -59,7 +59,7 @@ export const KbSidebarTree: React.FC<KbSidebarTreeProps> = ({
           },
           {
             key: 'companion',
-            label: '创建内部配套补充笔记',
+            label: '用 AI 补充内部口径',
             icon: <FilePlus2 size={13} />,
           },
         ],

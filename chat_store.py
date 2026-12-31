@@ -92,6 +92,7 @@ class ChatStore:
                     role TEXT NOT NULL,
                     content TEXT NOT NULL,
                     selected_quote TEXT NOT NULL DEFAULT '',
+                    attachments_json TEXT NOT NULL DEFAULT '[]',
                     reasoning TEXT NOT NULL DEFAULT '',
                     reasoning_sec REAL NOT NULL DEFAULT 0,
                     sources_json TEXT NOT NULL DEFAULT '[]',
@@ -101,6 +102,15 @@ class ChatStore:
                 )
                 """
             )
+            # 幂等迁移：兼容已有 v2.1 数据库补充 attachments_json 列
+            cols = {
+                r["name"]
+                for r in cur.execute("PRAGMA table_info(chat_messages)").fetchall()
+            }
+            if "attachments_json" not in cols:
+                cur.execute(
+                    "ALTER TABLE chat_messages ADD COLUMN attachments_json TEXT NOT NULL DEFAULT '[]'"
+                )
             cur.execute(
                 """
                 CREATE INDEX IF NOT EXISTS idx_messages_session
@@ -140,12 +150,14 @@ class ChatStore:
 
     @staticmethod
     def _row_to_message(row: sqlite3.Row) -> Dict[str, Any]:
+        att_raw = row["attachments_json"] if "attachments_json" in row.keys() else "[]"
         return {
             "id": int(row["id"]),
             "sessionId": row["session_id"],
             "role": row["role"],
             "content": row["content"],
             "selectedQuote": row["selected_quote"] or "",
+            "attachments": _safe_json_list(att_raw),
             "reasoning": row["reasoning"] or "",
             "reasoningSec": float(row["reasoning_sec"] or 0.0),
             "sources": _safe_json_list(row["sources_json"]),
@@ -352,6 +364,7 @@ class ChatStore:
         role: str,
         content: str,
         selected_quote: str = "",
+        attachments: Optional[List[Dict[str, Any]]] = None,
         reasoning: str = "",
         reasoning_sec: float = 0.0,
         sources: Optional[List[Dict[str, Any]]] = None,
@@ -362,6 +375,7 @@ class ChatStore:
         now = _now_iso()
         clean_role = role if role in {"user", "assistant"} else "assistant"
         clean_model = (model or "").strip()
+        attachments_json = json.dumps(attachments or [], ensure_ascii=False)
         sources_json = json.dumps(sources or [], ensure_ascii=False)
         kb_actions_json = json.dumps(kb_actions or [], ensure_ascii=False)
 
@@ -375,15 +389,16 @@ class ChatStore:
             cur = self._conn.execute(
                 """
                 INSERT INTO chat_messages (
-                    session_id, role, content, selected_quote, reasoning,
+                    session_id, role, content, selected_quote, attachments_json, reasoning,
                     reasoning_sec, sources_json, kb_actions_json, model, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     sid,
                     clean_role,
                     content,
                     selected_quote or "",
+                    attachments_json,
                     reasoning or "",
                     float(reasoning_sec or 0.0),
                     sources_json,
