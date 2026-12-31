@@ -12,9 +12,13 @@ kb/20-projects/*
 kb/99-inbox/*
 !kb/99-inbox/.gitkeep
 
-# 本地历史快照与软删除回收站（仅存本机，不入库）
+# 本地历史快照、软删除回收站与 SQLite AI 会话数据库（仅存本机，不入库）
 kb/.history/
 kb/.trash/
+kb/.chats/
+
+# 前端开发依赖目录（编译产物已直接输出至 static/，公司电脑无需 npm install）
+frontend/node_modules/
 
 # 运行时自动生成的索引文件与原子写临时文件（含内部笔记摘要，不入库）
 kb/INDEX.md

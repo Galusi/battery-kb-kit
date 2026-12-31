@@ -6,6 +6,7 @@ import math
 import os
 import re
 import shutil
+import sqlite3
 import threading
 from dataclasses import dataclass, field
 from datetime import date, datetime
@@ -30,6 +31,26 @@ SECTION_META = {
     "20-projects": {"label": "课题与流程专题", "scope": "internal", "order": 3},
     "99-inbox": {"label": "收件箱 / 碎片", "scope": "internal", "order": 4},
 }
+
+TOP_CATEGORY_MAP = {
+    "00-public": "公开总览",
+    "10-internal": "内部业务沉淀",
+    "20-projects": "课题与流程专题",
+    "99-inbox": "收件箱",
+}
+
+_CJK_CHAR_RE = re.compile(r"([\u4e00-\u9fff])")
+_FTS_TOKEN_RE = re.compile(r"[A-Za-z0-9_]+|[\u4e00-\u9fff]")
+_HTML_COMMENT_RE = re.compile(r"<!--[\s\S]*?-->")
+_HTML_TAG_RE = re.compile(r"<[^>]+>")
+_MD_IMAGE_RE = re.compile(r"!\[[^\]]*\]\([^)]*\)")
+_MD_LINK_RE = re.compile(r"\[([^\]]+)\]\([^)]*\)")
+_TABLE_SEP_RE = re.compile(r"^\s*\|?[\s:|-]+\|[\s:|-]*$", re.MULTILINE)
+_FENCE_LINE_RE = re.compile(r"```[A-Za-z0-9_+-]*")
+_HEADING_PREFIX_RE = re.compile(r"^\s*#{1,6}\s+", re.MULTILINE)
+_QUOTE_PREFIX_RE = re.compile(r"^\s*>\s?", re.MULTILINE)
+_LIST_PREFIX_RE = re.compile(r"^\s*[-*+]\s+", re.MULTILINE)
+_NUM_PREFIX_RE = re.compile(r"^\d+[-_.\s]+")
 
 INTERNAL_SECTIONS = frozenset({"10-internal", "20-projects", "99-inbox"})
 ALLOWED_ASSET_EXTS = frozenset({".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg"})
@@ -154,6 +175,48 @@ def _extract_title(path: Path, meta: Dict[str, Any], body: str) -> str:
     return path.stem
 
 
+def _fts_segment(text: str) -> str:
+    """将中日韩汉字两侧加空格，保留英文/数字连续 token，供 SQLite FTS5 unicode61 精准检索."""
+    if not text:
+        return ""
+    spaced = _CJK_CHAR_RE.sub(r" \1 ", text)
+    return re.sub(r"\s+", " ", spaced).strip()
+
+
+def _clean_markdown_to_text(md: str) -> str:
+    """彻底清洗 Markdown 语法噪音，生成干净纯文本（用于检索摘要与 FTS5 索引）."""
+    if not md:
+        return ""
+    text = FRONTMATTER_RE.sub("", md)
+    text = _HTML_COMMENT_RE.sub(" ", text)
+    text = _FENCE_LINE_RE.sub(" ", text)
+    text = _MD_IMAGE_RE.sub(" ", text)
+    text = WIKILINK_RE.sub(
+        lambda m: (m.group(3) or m.group(1) or "").strip(),
+        text,
+    )
+    text = _MD_LINK_RE.sub(r"\1", text)
+    text = _HTML_TAG_RE.sub(" ", text)
+    text = _TABLE_SEP_RE.sub(" ", text)
+    text = _HEADING_PREFIX_RE.sub("", text)
+    text = _QUOTE_PREFIX_RE.sub("", text)
+    text = _LIST_PREFIX_RE.sub("", text)
+    text = text.replace("|", " ")
+    text = text.replace("`", "")
+    text = text.replace("**", "").replace("__", "").replace("~~", "").replace("*", "")
+    text = re.sub(r"\s+", " ", text).strip()
+    return text
+
+
+def _extract_category(rel_path: str, section: str) -> str:
+    """提取干净的短分类名（去掉目录数字前缀或映射顶层分区）."""
+    parts = [p for p in rel_path.split("/") if p]
+    if len(parts) >= 3:
+        sub = _NUM_PREFIX_RE.sub("", parts[1]).strip()
+        return sub or parts[1]
+    return TOP_CATEGORY_MAP.get(section, SECTION_META.get(section, {}).get("label", section))
+
+
 def _tokenize(text: str) -> List[str]:
     lowered = text.lower()
     raw_tokens = TOKEN_RE.findall(lowered)
@@ -214,8 +277,66 @@ class KnowledgeBaseEngine:
         self.docs: Dict[str, DocRecord] = {}
         self.lookup_map: Dict[str, str] = {}  # lower(stem|title|alias|rel_path) -> rel_path
         self.backlinks: Dict[str, List[Dict[str, str]]] = {}
+        self._fts_conn: Optional[sqlite3.Connection] = None
+        self._fts_available: bool = False
+        self._init_fts()
         self.bootstrap_internal_templates()
         self.refresh()
+
+    def _init_fts(self) -> None:
+        try:
+            conn = sqlite3.connect(":memory:", check_same_thread=False)
+            conn.execute(
+                """
+                CREATE VIRTUAL TABLE kb_fts USING fts5(
+                    rel_path UNINDEXED,
+                    title_seg,
+                    aliases_seg,
+                    tags_seg,
+                    summary_seg,
+                    body_seg,
+                    tokenize='unicode61'
+                )
+                """
+            )
+            conn.commit()
+            self._fts_conn = conn
+            self._fts_available = True
+        except sqlite3.Error:
+            self._fts_conn = None
+            self._fts_available = False
+
+    def _rebuild_fts_locked(self) -> None:
+        if not self._fts_available or self._fts_conn is None:
+            return
+        try:
+            cur = self._fts_conn.cursor()
+            cur.execute("DELETE FROM kb_fts")
+            rows = []
+            for rel, rec in self.docs.items():
+                clean_summary = _clean_markdown_to_text(rec.summary)
+                clean_body = _clean_markdown_to_text(rec.body)
+                rows.append(
+                    (
+                        rel,
+                        _fts_segment(rec.title),
+                        _fts_segment(" ".join(rec.aliases)),
+                        _fts_segment(" ".join(rec.tags)),
+                        _fts_segment(clean_summary),
+                        _fts_segment(clean_body),
+                    )
+                )
+            cur.executemany(
+                """
+                INSERT INTO kb_fts(
+                    rel_path, title_seg, aliases_seg, tags_seg, summary_seg, body_seg
+                ) VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                rows,
+            )
+            self._fts_conn.commit()
+        except sqlite3.Error:
+            self._fts_available = False
 
     def bootstrap_internal_templates(self) -> None:
         """首次启动时，把受控模板复制到被 gitignore 保护的内部目录，确保开箱即用且永不误传."""
@@ -429,6 +550,7 @@ class KnowledgeBaseEngine:
         self.backlinks = backlinks
         self._mtime_cache = current_mtimes
         self._initialized = True
+        self._rebuild_fts_locked()
         self._write_index_file()
         return True
 
@@ -1072,25 +1194,139 @@ class KnowledgeBaseEngine:
         with self._lock:
             return self._search_locked(query, limit=limit, scope=scope)
 
+    @staticmethod
+    def _build_fts_queries(query: str) -> Tuple[str, str, str]:
+        """构造安全的 FTS5 MATCH 表达式：(strict_and, phrase_or, token_or)."""
+        terms = [t for t in re.split(r"\s+", query.strip()) if t]
+        phrases: List[str] = []
+        all_tokens: List[str] = []
+        seen_tokens = set()
+
+        for term in terms:
+            seg = _fts_segment(term)
+            toks = _FTS_TOKEN_RE.findall(seg)
+            if not toks:
+                continue
+            safe_toks = [t.replace('"', "") for t in toks if t.replace('"', "")]
+            if not safe_toks:
+                continue
+            phrase_expr = '"' + " ".join(safe_toks) + '"'
+            if phrase_expr not in phrases:
+                phrases.append(phrase_expr)
+            for t in safe_toks:
+                tl = t.lower()
+                if tl not in seen_tokens:
+                    seen_tokens.add(tl)
+                    all_tokens.append(f'"{t}"')
+
+        strict_and = " AND ".join(phrases) if phrases else ""
+        phrase_or = " OR ".join(phrases) if len(phrases) > 1 else ""
+        token_or = " OR ".join(all_tokens) if len(all_tokens) > 1 else ""
+        return strict_and, phrase_or, token_or
+
+    def _format_search_hit(
+        self, rec: DocRecord, score: float, query: str
+    ) -> Dict[str, Any]:
+        clean_summary = _clean_markdown_to_text(rec.summary)
+        snippet = (
+            self._build_clean_snippet(rec.body, query, clean_summary)
+            if query.strip()
+            else clean_summary
+        )
+        return {
+            "path": rec.rel_path,
+            "title": rec.title,
+            "scope": rec.scope,
+            "section": rec.section,
+            "category": _extract_category(rec.rel_path, rec.section),
+            "summary": clean_summary,
+            "tags": rec.tags,
+            "updated": rec.updated,
+            "score": round(float(score), 2),
+            "snippet": snippet,
+        }
+
     def _search_locked(self, query: str, limit: int = 15, scope: str = "all") -> List[Dict[str, Any]]:
         q = query.strip()
         if not q:
             items = list(self.docs.values())
             if scope != "all":
                 items = [d for d in items if d.scope == scope]
-            return [
-                {
-                    "path": d.rel_path,
-                    "title": d.title,
-                    "scope": d.scope,
-                    "summary": d.summary,
-                    "tags": d.tags,
-                    "score": 1.0,
-                    "snippet": d.summary,
-                }
-                for d in items[:limit]
-            ]
+            return [self._format_search_hit(d, 1.0, "") for d in items[:limit]]
 
+        # 1. 优先走 SQLite FTS5 + BM25 工业级全文检索
+        if self._fts_available and self._fts_conn is not None:
+            fts_results = self._search_fts_locked(q, limit=limit, scope=scope)
+            if fts_results is not None:
+                if fts_results:
+                    return fts_results
+                # FTS5 无命中时仍尝试字面兜底（例如特殊符号组合 "$/kWh"）
+
+        # 2. 兜底评分（特殊符号或极端语法回退）
+        return self._search_fallback_locked(q, limit=limit, scope=scope)
+
+    def _search_fts_locked(
+        self, q: str, limit: int, scope: str
+    ) -> Optional[List[Dict[str, Any]]]:
+        assert self._fts_conn is not None
+        strict_and, phrase_or, token_or = self._build_fts_queries(q)
+        if not strict_and:
+            return []
+
+        q_lower = q.lower()
+        scores_by_rel: Dict[str, float] = {}
+
+        def _run_match(match_expr: str, tier_bonus: float, weight_scale: float) -> None:
+            if not match_expr:
+                return
+            rows = self._fts_conn.execute(
+                """
+                SELECT
+                    rel_path,
+                    bm25(kb_fts, 0.0, 12.0, 9.0, 7.0, 5.0, 1.0) AS rank_val
+                FROM kb_fts
+                WHERE kb_fts MATCH ?
+                ORDER BY rank_val ASC
+                LIMIT ?
+                """,
+                (match_expr, max(limit * 4, 40)),
+            ).fetchall()
+            for rel, rank_val in rows:
+                rec = self.docs.get(rel)
+                if not rec or (scope != "all" and rec.scope != scope):
+                    continue
+                # SQLite bm25() 越小(越负)相关性越高，取负转为正向得分
+                bm25_pos = max(0.01, -float(rank_val)) * weight_scale
+                total = tier_bonus + bm25_pos
+                if q_lower in rec.title.lower():
+                    total += 25.0
+                if any(q_lower in a.lower() for a in rec.aliases):
+                    total += 16.0
+                if any(q_lower in t.lower() for t in rec.tags):
+                    total += 10.0
+                if q_lower in rec.summary.lower():
+                    total += 6.0
+                if total > scores_by_rel.get(rel, -1.0):
+                    scores_by_rel[rel] = total
+
+        try:
+            _run_match(strict_and, tier_bonus=20.0, weight_scale=1.0)
+            if len(scores_by_rel) < limit and phrase_or:
+                _run_match(phrase_or, tier_bonus=5.0, weight_scale=0.8)
+            if len(scores_by_rel) < limit and token_or:
+                _run_match(token_or, tier_bonus=0.5, weight_scale=0.5)
+        except sqlite3.Error:
+            return None
+
+        ordered = sorted(scores_by_rel.items(), key=lambda kv: kv[1], reverse=True)
+        return [
+            self._format_search_hit(self.docs[rel], score, q)
+            for rel, score in ordered[:limit]
+        ]
+
+    def _search_fallback_locked(
+        self, q: str, limit: int, scope: str
+    ) -> List[Dict[str, Any]]:
         q_lower = q.lower()
         q_tokens = set(_tokenize(q))
         n_docs = max(len(self.docs), 1)
@@ -1134,35 +1370,60 @@ class KnowledgeBaseEngine:
             if score <= 0:
                 continue
 
-            snippet = self._build_snippet(rec.body, q_lower) or rec.summary
-            results.append(
-                {
-                    "path": rec.rel_path,
-                    "title": rec.title,
-                    "scope": rec.scope,
-                    "summary": rec.summary,
-                    "tags": rec.tags,
-                    "score": round(score, 2),
-                    "snippet": snippet,
-                }
-            )
+            results.append(self._format_search_hit(rec, score, q))
 
         results.sort(key=lambda x: x["score"], reverse=True)
         return results[:limit]
 
     @staticmethod
-    def _build_snippet(body: str, q_lower: str, radius: int = 75) -> str:
-        idx = body.lower().find(q_lower)
-        if idx == -1:
-            return ""
-        start = max(0, idx - radius)
-        end = min(len(body), idx + len(q_lower) + radius)
-        snippet = body[start:end].replace("\n", " ").strip()
+    def _build_clean_snippet(
+        body: str, query: str, fallback_summary: str = "", radius: int = 70
+    ) -> str:
+        clean_text = _clean_markdown_to_text(body)
+        if not clean_text:
+            return fallback_summary
+
+        clean_lower = clean_text.lower()
+        q_clean = query.strip().lower()
+
+        candidates: List[str] = []
+        if q_clean:
+            candidates.append(q_clean)
+            for term in sorted(
+                {t for t in re.split(r"\s+", q_clean) if t},
+                key=len,
+                reverse=True,
+            ):
+                if term not in candidates:
+                    candidates.append(term)
+            for tok in sorted(set(_tokenize(q_clean)), key=len, reverse=True):
+                if tok not in candidates:
+                    candidates.append(tok)
+
+        hit_idx = -1
+        hit_len = 0
+        for cand in candidates:
+            idx = clean_lower.find(cand)
+            if idx != -1:
+                hit_idx = idx
+                hit_len = len(cand)
+                break
+
+        if hit_idx == -1:
+            return fallback_summary or clean_text[: radius * 2]
+
+        start = max(0, hit_idx - radius)
+        end = min(len(clean_text), hit_idx + hit_len + radius)
+        snippet = clean_text[start:end].strip()
         if start > 0:
             snippet = "…" + snippet
-        if end < len(body):
+        if end < len(clean_text):
             snippet = snippet + "…"
         return snippet
+
+    @staticmethod
+    def _build_snippet(body: str, q_lower: str, radius: int = 70) -> str:
+        return KnowledgeBaseEngine._build_clean_snippet(body, q_lower, "", radius=radius)
 
     def get_index_text(self) -> str:
         with self._lock:

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Literal
+from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import AliasChoices, BaseModel, Field
 
@@ -61,8 +61,17 @@ class AssetUploadRequest(BaseModel):
     )
 
 
+class LLMTestRequest(BaseModel):
+    model: str = ""
+
+
 class ChatStreamRequest(BaseModel):
+    sessionId: str = Field(
+        default="",
+        validation_alias=AliasChoices("sessionId", "session_id"),
+    )
     mode: str = "kb"  # "kb" | "bm25" | "doc"
+    model: str = ""
     question: str = ""
     currentPath: str = Field(
         default="",
@@ -73,6 +82,45 @@ class ChatStreamRequest(BaseModel):
         validation_alias=AliasChoices("selectedQuote", "selected_quote"),
     )
     history: List[Dict[str, Any]] = Field(default_factory=list)
+    enableKbWrite: bool = Field(
+        default=True,
+        validation_alias=AliasChoices("enableKbWrite", "enable_kb_write"),
+    )
+
+
+class CreateChatSessionRequest(BaseModel):
+    title: str = "新对话"
+    mode: str = "kb"
+    model: str = ""
+    boundDocPath: str = Field(
+        default="",
+        validation_alias=AliasChoices("boundDocPath", "bound_doc_path"),
+    )
+
+
+class UpdateChatSessionRequest(BaseModel):
+    title: Optional[str] = None
+    pinned: Optional[bool] = None
+    mode: Optional[str] = None
+    model: Optional[str] = None
+    boundDocPath: Optional[str] = Field(
+        default=None,
+        validation_alias=AliasChoices("boundDocPath", "bound_doc_path"),
+    )
+
+
+class ApplyKbActionRequest(BaseModel):
+    actionId: str = Field(
+        validation_alias=AliasChoices("actionId", "action_id"),
+    )
+    dismiss: bool = False
+    type: Literal["create", "append", "overwrite"] = "append"
+    folder: str = "10-internal"
+    path: str = ""
+    title: str = ""
+    summary: str = ""
+    tags: List[str] = Field(default_factory=list)
+    content: str = ""
 
 
 class OrganizeStreamRequest(BaseModel):
@@ -81,6 +129,7 @@ class OrganizeStreamRequest(BaseModel):
         validation_alias=AliasChoices("rawNotes", "raw_notes"),
     )
     folder: str = "10-internal"
+    model: str = ""
 
 
 class ExtractFileRequest(BaseModel):

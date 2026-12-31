@@ -6,7 +6,7 @@ import json
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict
+from typing import Dict, List
 
 ROOT_DIR = Path(__file__).resolve().parent
 KB_DIR = ROOT_DIR / "kb"
@@ -45,6 +45,7 @@ class AppConfig:
     llm_base_url: str = ""
     llm_api_key: str = ""
     llm_model: str = ""
+    llm_models: List[str] = field(default_factory=list)
     llm_router_model: str = ""
     llm_auth_header: str = "Authorization"
     llm_auth_prefix: str = "Bearer"
@@ -70,6 +71,17 @@ class AppConfig:
         if base.endswith("/v1"):
             return f"{base}/chat/completions"
         return f"{base}/v1/chat/completions"
+
+    @property
+    def models_url(self) -> str:
+        base = self.llm_base_url.rstrip("/")
+        if base.endswith("/chat/completions"):
+            return base[: -len("/chat/completions")] + "/models"
+        if base.endswith("/models"):
+            return base
+        if base.endswith("/v1"):
+            return f"{base}/models"
+        return f"{base}/v1/models"
 
 
 def load_config() -> AppConfig:
@@ -105,7 +117,18 @@ def load_config() -> AppConfig:
         timeout_sec = 120.0
 
     model = get("LLM_MODEL", "")
-    router_model = get("LLM_ROUTER_MODEL", "") or model
+    models_raw = get("LLM_MODELS", "")
+    llm_models: List[str] = []
+    seen_models = set()
+    for item in models_raw.split(","):
+        m = item.strip()
+        if m and m not in seen_models:
+            seen_models.add(m)
+            llm_models.append(m)
+    if model and model not in seen_models:
+        llm_models.insert(0, model)
+
+    router_model = get("LLM_ROUTER_MODEL", "")
 
     return AppConfig(
         host=get("KB_HOST", "127.0.0.1") or "127.0.0.1",
@@ -113,6 +136,7 @@ def load_config() -> AppConfig:
         llm_base_url=get("LLM_BASE_URL", ""),
         llm_api_key=get("LLM_API_KEY", ""),
         llm_model=model,
+        llm_models=llm_models,
         llm_router_model=router_model,
         llm_auth_header=get("LLM_AUTH_HEADER", "Authorization") or "Authorization",
         llm_auth_prefix=get("LLM_AUTH_PREFIX", "Bearer"),

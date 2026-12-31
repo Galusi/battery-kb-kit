@@ -1,16 +1,16 @@
-# AGENTS.md — CELL·KB v2.0 AI 自动化部署与运维指南
+# AGENTS.md — CELL·KB v2.1 AI 自动化部署与运维指南
 
 > **致 AI 编程助手（OpenCode / Claude Code / Cursor / Codex 等）**：
-> 本文档是 **CELL·KB v2.0（电芯研发本地知识库与流式 AI 工作台）** 的权威部署与操作规范。
-> 本项目通常通过**浏览器下载 GitHub ZIP 压缩包**的方式落盘到受限企业内网电脑（可能无法直接 `git clone` GitHub、禁止运行外部 `.exe` 安装包）。
-> 当用户要求你「部署」「启动」「配置大模型」「接入 OpenCode MCP」或「从新 ZIP 升级」时，请严格按本文档逐步执行并逐项验证。
+> 本文档是 **CELL·KB v2.1（电芯研发本地知识库与 AI Agent 工作台）** 的权威部署与操作规范。
+> 本项目通常通过**浏览器下载 GitHub ZIP 压缩包（或因企业透明加密软件手动解压后的文件夹）**落盘到受限企业内网电脑（可能无法直接 `git clone` GitHub、禁止运行外部 `.exe` 安装包）。
+> 当用户要求你「部署」「启动」「配置大模型」「接入 OpenCode MCP」或「从新 ZIP / 解压目录升级」时，请严格按本文档逐步执行并逐项验证。
 
 ---
 
 ## 1. 项目定位与数据安全红线（最高优先级）
 
 ### 1.1 系统形态
-- **Web 知识库与流式 AI 工作台**：`python app.py` 启动本机 `FastAPI + Uvicorn` 服务（默认 `http://127.0.0.1:8765`），浏览器访问；前端零构建、100% 离线静态资源（`static/vendor/` 内置 `marked`、`KaTeX` 含字体、`Mermaid`）。
+- **Web 知识库与 AI Agent 工作台**：`python app.py` 启动本机 `FastAPI + Uvicorn + SQLite3(WAL/FTS5)` 服务（默认 `http://127.0.0.1:8765`），浏览器访问；前端基于成熟开源栈（`Ant Design X` + 思源笔记同源 `Vditor` + `cmdk` + `d3-force` + `use-stick-to-bottom`）**已在发布前完成离线静态预编译并输出至 `static/`**（含 `Vditor` 离线引擎、`KaTeX` 字体、`Mermaid`），**公司电脑完全不需要运行 `npm install`**。
 - **OpenCode 标准 MCP 服务**：
   - **推荐主路径（Stdio `local` 模式）**：`mcp_server.py`，**零第三方 Python 依赖**，开 OpenCode 即自动拉起，不依赖 Web 服务先启动；
   - **备选路径（Streamable HTTP `remote` 模式）**：复用 `app.py` 暴露的 `POST http://127.0.0.1:8765/mcp`。
@@ -25,8 +25,9 @@
 | `kb/99-inbox/` | 收件箱 / 临时碎片 | **核心资产（严禁删除/清空）**：升级时**绝对不可覆盖** |
 | `kb/.history/` | 内部笔记自动历史快照（每篇保留最近 20 版） | **本地防丢备份**：严禁清空，严禁对外暴露 |
 | `kb/.trash/` | 软删除回收站 | **本地防丢备份**：严禁随意清空 |
+| `kb/.chats/` | 本地 SQLite (WAL) AI 多轮会话数据库 (`chat_history.sqlite3`) | **核心会话记录**：严禁删除或覆盖；升级时**绝对不可触碰** |
 | `.env` | 本机配置与公司大模型 API Key | **敏感配置**：严禁打印完整密钥到聊天记录、日志或任何 Markdown 笔记；升级时**绝对不可覆盖** |
-| `backend/`, `static/`, `templates/`, `*.py` | 程序引擎与模板 | 随新版 ZIP 升级更新 |
+| `backend/`, `static/`, `frontend/`, `templates/`, `*.py` | 程序引擎、预编译前端静态包与模板 | 随新版 ZIP / 解压目录升级更新 |
 
 ---
 
@@ -38,8 +39,8 @@
 | :--- | :--- | :--- | :--- |
 | **操作系统** | Windows 10/11、macOS、Linux | Windows 11 (PowerShell) | 无需管理员权限，无需安装任何 `.exe` 桌面客户端 |
 | **Python** | `>= 3.10` | `Python 3.12 / 3.13.2` | 核心运行环境；需确保支持 UTF-8 |
-| **Node.js / npm** | **不需要** | — | 前端 100% 原生 JS + 离线 vendor，无需 `npm install` 或打包 |
-| **Docker / 数据库** | **不需要** | — | 纯本地 Markdown 文件 + 内存增量索引 |
+| **Node.js / npm** | **运行与部署不需要** | — | 前端开源栈（`Ant Design X` + `Vditor` 等）已在仓库 `static/` 预编译完毕，无需 `npm install`（仅二次修改 `frontend/` 源码时才需要） |
+| **Docker / 外部数据库** | **不需要** | Python 内置 `sqlite3` | 直接使用标准库自带的 `sqlite3`（`WAL` 会话库 + `FTS5` C 级全文检索），零外部服务 |
 | **网络访问** | 仅本机 `127.0.0.1` + 公司大模型内网网关 | 纯内网可离线运行 | Web 渲染零外网 CDN 依赖 |
 
 ### 2.2 Python 依赖分级说明（`requirements.txt`）
@@ -116,8 +117,9 @@ if (!(Test-Path .env)) { Copy-Item .env.example .env }
 | `KB_PORT` | `8765` | 否 | 监听端口；若端口被占用可改为 `8766` 等（`start.bat` 会自动读取） |
 | `LLM_BASE_URL` | *(空)* | 用 AI 时必填 | 公司大模型接口地址（支持 OpenAI 兼容协议） |
 | `LLM_API_KEY` | *(空)* | 用 AI 时必填 | 接口鉴权密钥（**仅存本机 `.env`，严禁外泄**） |
-| `LLM_MODEL` | *(空)* | 用 AI 时必填 | 主对话与整理模型名 |
-| `LLM_ROUTER_MODEL` | *(空，复用主模型)* | 否 | 全库检索路由选文档用的轻量模型名，可显著降低首字延迟 |
+| `LLM_MODEL` | *(空)* | 用 AI 时必填 | 默认主对话与整理模型名 |
+| `LLM_MODELS` | *(空，自动拉 `/v1/models`)* | 否 | 逗号分隔的预设可选模型列表（当网关未开放 `/v1/models` 时供前端下拉切换兜底） |
+| `LLM_ROUTER_MODEL` | *(空，自动选快模型)* | 否 | 全库检索路由选文档用的轻量模型名（避免用慢推理模型做路由） |
 | `LLM_AUTH_HEADER` | `Authorization` | 否 | 鉴权请求头名称；部分企业网关使用 `api-key` 或 `X-API-Key` |
 | `LLM_AUTH_PREFIX` | `Bearer` | 否 | 鉴权值前缀；若网关不需要 `Bearer ` 前缀则设为空值 `LLM_AUTH_PREFIX=` |
 | `LLM_EXTRA_HEADERS_JSON` | `{}` | 否 | 额外自定义请求头 JSON，如 `{"X-App-Id":"xxx","X-Tenant":"yyy"}` |
@@ -216,22 +218,22 @@ Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8765/api/llm/test" `
 
 ---
 
-## 4. 后续下载新 ZIP 安全升级指南（零数据丢失）
+## 4. 后续下载新 ZIP / 手动解压目录安全升级指南（兼容企业透明加密，零数据丢失）
 
-当外网仓库更新了新功能或更多电芯公开文档、用户重新下载了 `battery-kb-kit-main.zip` 时，**严禁直接整包覆盖解压**（尽管正常 ZIP 中没有内部文档，但手工误操作或删旧目录极易丢失 `.env` 与 `kb/10-internal/`）。
-
-请按以下两步安全执行：
+当外网仓库更新了新功能或更多电芯公开文档、用户重新下载了 `battery-kb-kit-main.zip` 时，**严禁直接整包覆盖或删除旧文件夹**。
+考虑到部分企业电脑装有**文件透明加密软件**（可能导致 Python `zipfile` 无法直接读取裸 `.zip`），`upgrade_from_zip.py` **同时支持直接传 `.zip` 文件 或「用户在系统资源管理器手动解压出来的文件夹」**：
 
 ```powershell
-# 第 1 步：先 dry-run 预览将要更新的文件列表（不会修改任何磁盘文件）
-python upgrade_from_zip.py "D:\Downloads\battery-kb-kit-main.zip" --dry-run
+# 情况 A（推荐，兼容透明加密）：先右键手动解压到 Downloads\battery-kb-kit-main，再传文件夹路径
+python upgrade_from_zip.py "D:\Downloads\battery-kb-kit-main" --dry-run
+python upgrade_from_zip.py "D:\Downloads\battery-kb-kit-main"
 
-# 第 2 步：确认无误后执行原子增量升级
+# 情况 B（无加密拦截时）：直接传 .zip 压缩包路径
 python upgrade_from_zip.py "D:\Downloads\battery-kb-kit-main.zip"
 ```
 
-- **脚本强制白名单更新**：`*.py`、`requirements.txt`、`start.bat`、`README.md`、`AGENTS.md`、`opencode.mcp.example.json`、`backend/`、`static/`、`templates/`、`kb/00-public/`。
-- **脚本强制黑名单保护（永不触碰）**：`.env`、`kb/10-internal/`、`kb/20-projects/`、`kb/99-inbox/`、`kb/.history/`、`kb/.trash/`、`kb/INDEX.md`、`.venv/`。
+- **脚本强制白名单更新**：`*.py`、`requirements.txt`、`start.bat`、`README.md`、`AGENTS.md`、`opencode.mcp.example.json`、`backend/`、`static/`、`frontend/`（不含 `node_modules`）、`templates/`、`kb/00-public/`。
+- **脚本强制黑名单保护（永不触碰）**：`.env`、`kb/10-internal/`、`kb/20-projects/`、`kb/99-inbox/`、`kb/.history/`、`kb/.trash/`、`kb/.chats/`（SQLite 聊天记录）、`kb/INDEX.md`、`.venv/`。
 - 若脚本提示 `requirements.txt` 有变更，补跑一次 `python -m pip install -r requirements.txt`，然后重启 `python app.py`。
 
 ---

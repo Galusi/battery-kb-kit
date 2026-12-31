@@ -1,6 +1,6 @@
-# CELL·KB v2.0 — 电芯研发本地知识库与流式 AI 工作台
+# CELL·KB v2.1 — 电芯研发本地知识库与 AI Agent 工作台
 
-> **外网造骨架与引擎 → 浏览器下载 ZIP（或单向 `git pull`）入内网 → 内网填业务并接公司大模型与 OpenCode MCP（数据 100% 不出本机）**
+> **外网预编译成熟开源栈 → 浏览器下载 ZIP 入内网 → 内网对话自动沉淀知识并接公司大模型与 OpenCode MCP（数据 100% 不出本机）**
 
 一套专为**无桌面软件安装权限（禁 `.exe`）、无法直连 GitHub `git clone`、具备 Python 环境、可接公司内部大模型与 OpenCode** 的电芯研发工作站打造的轻量本地 Markdown 知识库工作台。
 
@@ -12,20 +12,14 @@
 
 ## 一、核心特性
 
-1. **轻量纯本地 FastAPI 异步引擎（零构建 / 零 Docker / 零数据库）**：
-   - 基于 `FastAPI` + `uvicorn` + `httpx` 非阻塞异步流式架构，内置 `openpyxl` / `pypdf` 本地文档解析，无需安装 `.exe` 桌面客户端，也**无需 Node.js / `npm install`**；
-   - 前端 Markdown（`marked`）、数学公式（`KaTeX` + 全部本地 `.woff2` 字体）、架构图（`Mermaid`）100% 离线内置于 `static/vendor/`，纯内网断外网也能秒开；
-   - `mcp_server.py`（OpenCode Stdio MCP）与 `upgrade_from_zip.py`（安全升级工具）**零第三方依赖**，仅凭 Python 标准库即可独立运行。
-2. **内外物理隔离与数据永不丢失护栏**：
-   - `kb/00-public/`：**21 篇公开电芯原理骨架**（材料电化学、结构与设计耦合矩阵、制造工艺与 **100% SOC 满充阳极界面缺陷图谱 + 2 幅离线矢量示意图**、测试国标与 BMS 参数体系、P2D/PyBaMM 仿真与 AI 范式），服务端默认只读保护；
-   - `kb/10-internal/`、`kb/20-projects/`、`kb/99-inbox/`：首次启动自动由 `templates/` 生成 **7 份内部业务与项目课题留白模板**，仅存本机；
-   - **本地版本快照与安全重构**：修改/追加内部笔记自动在 `kb/.history/` 保留最近 **20 个历史版本**（前端一键预览对比与回滚）；删除操作软移入 `kb/.trash/`；重命名/移动内部笔记自动同步重构全库内部 `[[双链]]`；编辑器支持 **`Ctrl+V` 直接粘贴金相/拆解截图**落盘本地 `assets/`。
-3. **类 Obsidian 精读体验 + 桌面并排分屏**：
-   - 三栏可拖拽分栏器 + `≤1120px` 半屏抽屉响应式（方便与 OpenCode 左右并排使用）；
-   - `Ctrl+K` / `⌘K` 全文/别名检索、`[[双链]]` 跳转、浏览器前进/后退历史栈、文末反向链接、交互式力导向知识图谱（静止自动休眠 0% CPU）、右侧大纲 TOC 与分屏编辑滚动同步。
-4. **公司大模型三模式 SSE 流式工作台 + 9 工具 OpenCode MCP**：
-   - **全库智能路由（`kb`）** / **极速本地检索（`bm25`）** / **当前文档伴读与划词追问（`doc`）** 三模式自由切换，配合 `##` 章节级智能截取与思考模型 `reasoning_content` 展示；
-   - **AI 整理箱（LLM Wiki）**：粘贴零散记录或本地导入 `.xlsx` / `.pdf`（15MB 上限保护），流式编译为规范 Markdown + `[[双链]]`，写入前自动检测同名冲突防误覆写。
+1. **全栈成熟开源引擎（外网预编译静态化，公司电脑零 `npm` / 零 `.exe` / 零 Docker）**：
+   - **AI 对话架构**：直接采用蚂蚁集团开源 **`Ant Design X (@ant-design/x)`** + **`use-stick-to-bottom`**（流式输出防抢焦点滚动锁，上滑翻看历史零跳动 + DeepSeek 深度思考折叠面板）+ **动态 `/v1/models` 前端模型秒切**；
+   - **知识库管理架构**：直接集成思源笔记团队开源的 **`Vditor` 编辑器**（全离线内置，支持 Typora 级即时渲染 / 所见即所得 / `Ctrl+V` 贴图直传）+ **`Ant Design DirectoryTree`** 右键目录管理 + **`cmdk`**（Linear/Raycast 风格全局搜索面板）+ **`d3-force`** 关系图谱；
+   - **后端与嵌入式 SQL 数据库**：`FastAPI` + `uvicorn` + `httpx` + Python 标准库内置 **`SQLite3`**（**`WAL` 模式持久化全部多轮 AI 会话历史**于 `kb/.chats/`，并启用 C 级 **`FTS5` 全文检索引擎**）；前端静态资源已在 `static/` 预编译完备，**公司电脑无需运行 `npm install`**。
+2. **对话驱动 AI 自动记笔记 + 数据永不丢失护栏**：
+   - **一级双视图自由切换**：顶栏一键切换 **`💬 AI 对话`（整页多会话 Agent 界面）** 与 **`📖 知识库`（精读 + Vditor 编辑 + 右侧停靠伴读分栏）**，双视图共享同一套 SQLite 会话历史；
+   - **聊天自动沉淀内部笔记**：无需手工填表新建——对话中提到新的内部业务口径、评审阈值或实验结论时，AI 自动对比现有目录并在回复下方生成**「📝 知识库写入提议卡片」**，一键确认即落盘 `kb/10-internal/` 或 `kb/20-projects/`；
+   - `kb/00-public/` 内置 **21 篇公开电芯原理骨架**（含 100% SOC 满充阳极界面缺陷图谱与 2 幅离线矢量图），默认只读保护；内部修改自动在 `kb/.history/` 保留 20 版快照，删除软移入 `kb/.trash/`。
 
 ---
 
@@ -155,21 +149,22 @@ git remote set-url --push origin no_push
 
 ---
 
-## 五、后续安全升级方式（ZIP 增量升级，100% 不丢内部笔记）
+## 五、后续优雅升级方式（兼容企业透明加密，100% 不丢内部笔记与会话库）
 
-### 使用内置安全升级脚本（ZIP 用户强烈推荐）
-当仓库发布了新功能或新的电芯公开文档时，只需重新下载最新 `battery-kb-kit-main.zip`，在原项目根目录执行：
+当仓库发布了新功能或新的电芯公开文档时，**千万不要删除旧文件夹**。
+考虑到企业终端透明加密软件可能导致 Python 无法直接读取裸 `.zip`，`upgrade_from_zip.py` **同时支持传入「手动解压出来的文件夹」或 `.zip` 压缩包**：
 
 ```powershell
-# 1. 预览将要新增/更新的文件（不改动磁盘）
-python upgrade_from_zip.py "D:\Downloads\battery-kb-kit-main.zip" --dry-run
+# 推荐（完美绕开企业透明加密）：用系统右键把新下载的 zip 解压成文件夹后，传文件夹路径：
+python upgrade_from_zip.py "D:\Downloads\battery-kb-kit-main" --dry-run
+python upgrade_from_zip.py "D:\Downloads\battery-kb-kit-main"
 
-# 2. 执行安全增量升级（自动保护 .env 与所有内部目录）
+# 若无透明加密拦截，也可直接传 .zip：
 python upgrade_from_zip.py "D:\Downloads\battery-kb-kit-main.zip"
 ```
 
-- **仅白名单更新**：程序代码、`backend/`、`static/`、`templates/`、`kb/00-public/`、`README.md`、`AGENTS.md`；
-- **代码级绝对保护**：`.env`、`kb/10-internal/`、`kb/20-projects/`、`kb/99-inbox/`、`kb/.history/`、`kb/.trash/` **100% 原封不动**。
+- **仅白名单更新**：程序代码、`backend/`、`static/`（含预编译前端）、`templates/`、`kb/00-public/`、`README.md`、`AGENTS.md`；
+- **代码级绝对保护**：`.env`、`kb/10-internal/`、`kb/20-projects/`、`kb/99-inbox/`、`kb/.history/`、`kb/.trash/`、**`kb/.chats/`（SQLite 历史聊天记录）** **100% 原封不动**。
 
 > 若此前通过 `git clone` 安装，直接运行 `git pull` 即可（同样完全不触碰内部区与 `.env`）。
 

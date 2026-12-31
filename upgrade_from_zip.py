@@ -1,8 +1,8 @@
-"""CELL·KB 安全 ZIP 增量升级工具（零第三方依赖，仅使用 Python 标准库）.
+"""CELL·KB 安全增量升级工具（支持 .zip 压缩包或已手动解压的文件夹，零第三方依赖）.
 
 适用场景：
     公司电脑无法直接 `git clone / git pull` GitHub，只能通过浏览器下载最新 ZIP 包
-    （如 `battery-kb-kit-main.zip`）进行离线覆盖升级。
+    （如 `battery-kb-kit-main.zip`）或因企业透明加密软件需先手动解压成文件夹后再覆盖升级。
 
 安全红线（代码级强制保护）：
     1. 仅更新白名单内的程序代码、静态资源、模板与公开原理区（`kb/00-public/`）；
@@ -13,12 +13,15 @@
        - `kb/99-inbox/`
        - `kb/.history/`
        - `kb/.trash/`
+       - `kb/.chats/`
        - `kb/INDEX.md`
+       - `frontend/node_modules/`
        - `.venv/` / `venv/` / `.git/`
 
 用法：
     python upgrade_from_zip.py D:/Downloads/battery-kb-kit-main.zip --dry-run
-    python upgrade_from_zip.py D:/Downloads/battery-kb-kit-main.zip
+    python upgrade_from_zip.py D:/Downloads/battery-kb-kit-main --dry-run
+    python upgrade_from_zip.py D:/Downloads/battery-kb-kit-main
 """
 
 from __future__ import annotations
@@ -29,13 +32,14 @@ import os
 import sys
 import zipfile
 from pathlib import Path, PurePosixPath
-from typing import List, Set, Tuple
+from typing import Callable, Iterator, List, Optional, Set, Tuple
 
 ROOT_DIR = Path(__file__).resolve().parent
 
 # 允许更新的根目录文件白名单
 ALLOWED_ROOT_FILES: Set[str] = {
     "app.py",
+    "chat_store.py",
     "config.py",
     "kb_engine.py",
     "llm_client.py",
@@ -54,6 +58,7 @@ ALLOWED_ROOT_FILES: Set[str] = {
 # 允许更新的目录前缀白名单
 ALLOWED_DIR_PREFIXES: Tuple[str, ...] = (
     "backend/",
+    "frontend/",
     "static/",
     "templates/",
     "kb/00-public/",
@@ -70,7 +75,9 @@ PROTECTED_PREFIXES: Tuple[str, ...] = (
     "kb/99-inbox/",
     "kb/.history/",
     "kb/.trash/",
+    "kb/.chats/",
     "kb/INDEX.md",
+    "frontend/node_modules/",
 )
 
 
@@ -109,6 +116,9 @@ def _is_safe_rel_path(rel: str) -> bool:
 
 def _is_protected(rel: str) -> bool:
     lower = rel.lower()
+    parts_lower = [p.lower() for p in PurePosixPath(rel).parts]
+    if "node_modules" in parts_lower:
+        return True
     for p in PROTECTED_PREFIXES:
         pl = p.lower()
         if pl.endswith("/"):
@@ -142,13 +152,42 @@ def _atomic_write_bytes(target: Path, data: bytes) -> None:
                 pass
 
 
-def run_upgrade(zip_path: Path, dry_run: bool = False) -> int:
-    if not zip_path.is_file():
-        print(f"[错误] 找不到 ZIP 文件：{zip_path}", file=sys.stderr)
-        return 1
+def _resolve_folder_source(folder: Path) -> Optional[Path]:
+    """解析用户手动解压后的目录，自动深入单层嵌套子目录（如 battery-kb-kit-main/battery-kb-kit-main/）."""
+    if (folder / "app.py").is_file() and (folder / "kb_engine.py").is_file():
+        return folder
+    subdirs = [
+        d
+        for d in folder.iterdir()
+        if d.is_dir() and not d.name.startswith(".") and d.name != "__MACOSX"
+    ]
+    if len(subdirs) == 1:
+        nested = subdirs[0]
+        if (nested / "app.py").is_file() and (nested / "kb_engine.py").is_file():
+            return nested
+    return None
 
-    if not zipfile.is_zipfile(zip_path):
-        print(f"[错误] 不是合法的 ZIP 压缩包：{zip_path}", file=sys.stderr)
+
+def _iter_folder_entries(src_root: Path) -> Iterator[Tuple[str, Callable[[], bytes]]]:
+    for root, dirnames, filenames in os.walk(src_root):
+        # 裁剪超大/无关目录避免无谓扫描
+        dirnames[:] = sorted(
+            d
+            for d in dirnames
+            if d not in {"node_modules", ".git", ".venv", "venv", "__pycache__", "__MACOSX"}
+        )
+        root_path = Path(root)
+        for fname in sorted(filenames):
+            file_path = root_path / fname
+            if file_path.is_symlink() or not file_path.is_file():
+                continue
+            rel = file_path.relative_to(src_root).as_posix()
+            yield rel, file_path.read_bytes
+
+
+def run_upgrade(source_path: Path, dry_run: bool = False) -> int:
+    if not source_path.exists():
+        print(f"[错误] 找不到升级源路径：{source_path}", file=sys.stderr)
         return 1
 
     root_resolved = ROOT_DIR.resolve()
@@ -157,29 +196,13 @@ def run_upgrade(zip_path: Path, dry_run: bool = False) -> int:
     unchanged: int = 0
     skipped: List[str] = []
     req_changed = False
+    source_desc = ""
 
-    with zipfile.ZipFile(zip_path, "r") as zf:
-        infos = [info for info in zf.infolist() if not info.is_dir()]
-        prefix = _detect_zip_root_prefix([i.filename for i in infos])
-
-        # 基本校验：确认压缩包确实是 CELL·KB 项目
-        rel_names = []
-        for info in infos:
-            raw = info.filename.replace("\\", "/")
-            if prefix and raw.startswith(prefix):
-                raw = raw[len(prefix) :]
-            rel_names.append(raw)
-        if "app.py" not in rel_names or "kb_engine.py" not in rel_names:
-            print(
-                "[错误] 该 ZIP 包中未检测到 app.py / kb_engine.py，请确认下载的是 CELL·KB 仓库压缩包。",
-                file=sys.stderr,
-            )
-            return 1
-
-        for info in infos:
-            raw = info.filename.replace("\\", "/")
-            rel = raw[len(prefix) :] if (prefix and raw.startswith(prefix)) else raw
-
+    def _apply_entries(
+        entries: List[Tuple[str, Callable[[], bytes]]]
+    ) -> None:
+        nonlocal unchanged, req_changed
+        for rel, reader in entries:
             if not _is_safe_rel_path(rel):
                 skipped.append(f"{rel} (非法路径)")
                 continue
@@ -193,7 +216,7 @@ def run_upgrade(zip_path: Path, dry_run: bool = False) -> int:
                 skipped.append(f"{rel} (越界拦截)")
                 continue
 
-            new_bytes = zf.read(info)
+            new_bytes = reader()
             if target.is_file():
                 old_bytes = target.read_bytes()
                 if _sha256_bytes(old_bytes) == _sha256_bytes(new_bytes):
@@ -210,11 +233,71 @@ def run_upgrade(zip_path: Path, dry_run: bool = False) -> int:
             if not dry_run:
                 _atomic_write_bytes(target, new_bytes)
 
+    if source_path.is_dir():
+        if source_path.resolve() == root_resolved:
+            print(
+                f"[错误] 升级源目录与当前知识库运行目录相同（{root_resolved}），已拒绝自覆盖操作。",
+                file=sys.stderr,
+            )
+            return 1
+
+        src_root = _resolve_folder_source(source_path)
+        if src_root is None:
+            print(
+                f"[错误] 目录 {source_path} 中未检测到 app.py / kb_engine.py，请确认指向解压后的 CELL·KB 仓库目录。",
+                file=sys.stderr,
+            )
+            return 1
+
+        if src_root.resolve() == root_resolved:
+            print(
+                f"[错误] 解析后的升级源目录与当前运行目录相同（{root_resolved}），已拒绝自覆盖操作。",
+                file=sys.stderr,
+            )
+            return 1
+
+        source_desc = f"已解压目录：{src_root.resolve()}"
+        entries = list(_iter_folder_entries(src_root))
+        _apply_entries(entries)
+    elif source_path.is_file():
+        if not zipfile.is_zipfile(source_path):
+            print(
+                f"[错误] 不是合法的 ZIP 压缩包：{source_path}\n"
+                "提示：如果公司透明加密软件导致 Python 无法直接读取 .zip，请先手动解压该压缩包，然后把解压后的文件夹路径传给本脚本。",
+                file=sys.stderr,
+            )
+            return 1
+
+        source_desc = f"压缩包：{source_path.resolve()}"
+        with zipfile.ZipFile(source_path, "r") as zf:
+            infos = [info for info in zf.infolist() if not info.is_dir()]
+            prefix = _detect_zip_root_prefix([i.filename for i in infos])
+
+            rel_names = []
+            zip_entries: List[Tuple[str, Callable[[], bytes]]] = []
+            for info in infos:
+                raw = info.filename.replace("\\", "/")
+                rel = raw[len(prefix) :] if (prefix and raw.startswith(prefix)) else raw
+                rel_names.append(rel)
+                zip_entries.append((rel, lambda i=info: zf.read(i)))
+
+            if "app.py" not in rel_names or "kb_engine.py" not in rel_names:
+                print(
+                    "[错误] 该 ZIP 包中未检测到 app.py / kb_engine.py，请确认下载的是 CELL·KB 仓库压缩包。",
+                    file=sys.stderr,
+                )
+                return 1
+
+            _apply_entries(zip_entries)
+    else:
+        print(f"[错误] 不支持的升级源类型：{source_path}", file=sys.stderr)
+        return 1
+
     mode_tag = "【预览模式 --dry-run，未实际写入】" if dry_run else "【升级完成】"
     print("=" * 64)
-    print(f"CELL·KB 安全 ZIP 升级结果 {mode_tag}")
+    print(f"CELL·KB 安全增量升级结果 {mode_tag}")
     print(f"目标目录：{root_resolved}")
-    print(f"来源压缩包：{zip_path.resolve()}")
+    print(f"升级来源：{source_desc}")
     print("-" * 64)
     print(f"  新增文件：{len(added)} 个")
     print(f"  更新文件：{len(updated)} 个")
@@ -232,7 +315,8 @@ def run_upgrade(zip_path: Path, dry_run: bool = False) -> int:
     print("\n受保护目录（100% 未触碰）：")
     print("  - .env")
     print("  - kb/10-internal/  kb/20-projects/  kb/99-inbox/")
-    print("  - kb/.history/     kb/.trash/")
+    print("  - kb/.history/     kb/.trash/       kb/.chats/")
+    print("  - frontend/node_modules/")
 
     if req_changed:
         print("\n[重要提示] requirements.txt 有更新，升级后请执行：")
@@ -247,16 +331,19 @@ def main() -> None:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(
-        description="从 GitHub 下载的 ZIP 安全增量升级 CELL·KB（严禁触碰 .env 与内部知识目录）"
+        description="从 GitHub 下载的 ZIP 或手动解压后的文件夹安全增量升级 CELL·KB（严禁触碰 .env 与内部知识目录）"
     )
-    parser.add_argument("zip_file", help="新下载的 battery-kb-kit-main.zip 路径")
+    parser.add_argument(
+        "source",
+        help="新下载的 battery-kb-kit-main.zip 路径，或已手动解压后的文件夹路径",
+    )
     parser.add_argument(
         "--dry-run",
         action="store_true",
         help="仅预览将要新增/更新的文件列表，不执行实际写入",
     )
     args = parser.parse_args()
-    sys.exit(run_upgrade(Path(args.zip_file), dry_run=args.dry_run))
+    sys.exit(run_upgrade(Path(args.source), dry_run=args.dry_run))
 
 
 if __name__ == "__main__":

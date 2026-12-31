@@ -6,20 +6,29 @@ import base64
 import binascii
 import io
 import json
+import re
+import time
 import traceback
 from pathlib import Path
-from typing import Any, AsyncGenerator, Dict, List
+from typing import Any, AsyncGenerator, Dict, List, Optional
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Body
 from fastapi.responses import JSONResponse, StreamingResponse
 
-from backend.routers import KB
-from backend.schemas import ChatStreamRequest, ExtractFileRequest, OrganizeStreamRequest
+from backend.routers import CHAT_STORE, KB
+from backend.schemas import (
+    ChatStreamRequest,
+    ExtractFileRequest,
+    LLMTestRequest,
+    OrganizeStreamRequest,
+)
 from config import load_config
+from kb_engine import INTERNAL_SECTIONS
 from llm_client import (
     LLMClientError,
     async_chat_complete,
     async_chat_stream,
+    async_list_models,
     async_route_relevant_docs,
 )
 
@@ -47,31 +56,230 @@ def _strip_data_url_prefix(b64_text: str) -> str:
     return s
 
 
-@router.post("/llm/test")
-async def api_llm_test() -> Any:
+def _build_internal_kb_catalog(max_chars: int = 2500) -> str:
+    """列出内部可写目录（10-internal / 20-projects / 99-inbox）已有笔记供 AI 精准选择 append/create."""
+    lines: List[str] = []
+    used = 0
+    for rec in sorted(KB.docs.values(), key=lambda r: r.rel_path):
+        if rec.section not in INTERNAL_SECTIONS:
+            continue
+        line = f"- `{rec.rel_path}` — {rec.title}"
+        if used + len(line) + 1 > max_chars:
+            lines.append("...（其余内部笔记已略）")
+            break
+        lines.append(line)
+        used += len(line) + 1
+    if not lines:
+        return "（当前内部目录暂无自定义笔记，可直接选择 create 新建）"
+    return "\n".join(lines)
+
+
+class _KbActionStreamFilter:
+    """流式无闪烁剥离 <kb_action>...</kb_action> 标签并安全解析结构化写入提议."""
+
+    _OPEN_PREFIX = "<kb_action"
+    _CLOSE_TAG = "</kb_action>"
+
+    def __init__(self) -> None:
+        self._in_tag: bool = False
+        self._pending: str = ""
+        self._current_block: List[str] = []
+        self._raw_blocks: List[str] = []
+        self._clean_parts: List[str] = []
+
+    def feed(self, text: str) -> str:
+        if not text:
+            return ""
+        self._pending += text
+        out: List[str] = []
+
+        while self._pending:
+            if not self._in_tag:
+                lower = self._pending.lower()
+                idx = lower.find(self._OPEN_PREFIX)
+                if idx != -1:
+                    if idx > 0:
+                        out.append(self._pending[:idx])
+                    gt = self._pending.find(">", idx)
+                    if gt != -1:
+                        self._in_tag = True
+                        self._current_block = []
+                        self._pending = self._pending[gt + 1 :]
+                        continue
+                    # 等待起始标签的 ">" 到达
+                    self._pending = self._pending[idx:]
+                    break
+
+                # 检查末尾是否恰好是不完整的 "<kb_action" 前缀
+                last_lt = self._pending.rfind("<")
+                if last_lt != -1:
+                    tail = self._pending[last_lt:].lower()
+                    if self._OPEN_PREFIX.startswith(tail):
+                        if last_lt > 0:
+                            out.append(self._pending[:last_lt])
+                        self._pending = self._pending[last_lt:]
+                        break
+
+                out.append(self._pending)
+                self._pending = ""
+                break
+            else:
+                lower = self._pending.lower()
+                end_idx = lower.find(self._CLOSE_TAG)
+                if end_idx != -1:
+                    self._current_block.append(self._pending[:end_idx])
+                    self._raw_blocks.append("".join(self._current_block))
+                    self._current_block = []
+                    self._in_tag = False
+                    self._pending = self._pending[end_idx + len(self._CLOSE_TAG) :]
+                    continue
+
+                keep_tail = len(self._CLOSE_TAG) - 1
+                if len(self._pending) > keep_tail:
+                    self._current_block.append(self._pending[:-keep_tail])
+                    self._pending = self._pending[-keep_tail:]
+                break
+
+        emitted = "".join(out)
+        if emitted:
+            self._clean_parts.append(emitted)
+        return emitted
+
+    def flush(self) -> str:
+        emitted = ""
+        if not self._in_tag and self._pending:
+            if not self._pending.lower().startswith(self._OPEN_PREFIX):
+                emitted = self._pending
+                self._clean_parts.append(emitted)
+        self._pending = ""
+        self._current_block = []
+        self._in_tag = False
+        return emitted
+
+    @property
+    def clean_text(self) -> str:
+        return "".join(self._clean_parts)
+
+    @staticmethod
+    def _strip_code_fence(raw: str) -> str:
+        s = raw.strip()
+        m = re.match(r"^```(?:json|JSON)?\s*\n([\s\S]*?)\n```\s*$", s)
+        if m:
+            return m.group(1).strip()
+        if s.startswith("```") and s.endswith("```"):
+            inner = s[3:-3].strip()
+            if inner.lower().startswith("json"):
+                inner = inner[4:].strip()
+            return inner
+        return s
+
+    def parse_actions(self) -> List[Dict[str, Any]]:
+        actions: List[Dict[str, Any]] = []
+        for raw in self._raw_blocks:
+            cleaned = self._strip_code_fence(raw)
+            if not cleaned:
+                continue
+            parsed: Any = None
+            try:
+                parsed = json.loads(cleaned)
+            except json.JSONDecodeError:
+                match = re.search(r"\{[\s\S]*\}", cleaned)
+                if match:
+                    try:
+                        parsed = json.loads(match.group(0))
+                    except json.JSONDecodeError:
+                        parsed = None
+            if parsed is None:
+                continue
+
+            objs = parsed if isinstance(parsed, list) else [parsed]
+            for obj in objs:
+                if not isinstance(obj, dict):
+                    continue
+                action_type = str(obj.get("type") or "append").strip().lower()
+                if action_type not in {"create", "append", "overwrite"}:
+                    action_type = "append"
+
+                folder = str(obj.get("folder") or "10-internal").strip().replace("\\", "/").strip("/")
+                path = str(obj.get("path") or "").strip().replace("\\", "/").lstrip("/")
+
+                # 严禁生成指向 00-public/ 的写入提议
+                if folder == "00-public" or folder.startswith("00-public/"):
+                    continue
+                if path == "00-public" or path.startswith("00-public/"):
+                    continue
+                if folder.split("/", 1)[0] not in INTERNAL_SECTIONS:
+                    folder = "10-internal"
+                if path and path.split("/", 1)[0] not in INTERNAL_SECTIONS:
+                    continue
+
+                content = str(obj.get("content") or "").strip()
+                if not content:
+                    continue
+
+                title = str(obj.get("title") or "").strip()
+                summary = str(obj.get("summary") or "").strip()
+                raw_tags = obj.get("tags")
+                if isinstance(raw_tags, list):
+                    tags = [str(t).strip() for t in raw_tags if str(t).strip()]
+                elif isinstance(raw_tags, str) and raw_tags.strip():
+                    tags = [t.strip() for t in raw_tags.split(",") if t.strip()]
+                else:
+                    tags = []
+
+                actions.append(
+                    {
+                        "actionId": f"act_{len(actions) + 1}",
+                        "type": action_type,
+                        "folder": folder,
+                        "path": path,
+                        "title": title,
+                        "summary": summary,
+                        "tags": tags,
+                        "content": content,
+                        "status": "pending",
+                        "appliedPath": "",
+                    }
+                )
+        return actions
+
+
+@router.get("/models")
+async def api_list_models() -> Any:
     cfg = load_config()
+    return await async_list_models(cfg)
+
+
+@router.post("/llm/test")
+async def api_llm_test(req: Optional[LLMTestRequest] = Body(default=None)) -> Any:
+    cfg = load_config()
+    chosen_model = (req.model.strip() if req and req.model else "") or cfg.llm_model
     try:
         reply = await async_chat_complete(
             cfg,
             messages=[{"role": "user", "content": "请仅回复：OK"}],
+            model=chosen_model,
             temperature=0.0,
         )
-        return {"ok": True, "model": cfg.llm_model, "reply": reply.strip()}
+        return {"ok": True, "model": chosen_model, "reply": reply.strip()}
     except LLMClientError as exc:
         return JSONResponse({"error": str(exc)}, status_code=502)
 
 
 @router.post("/chat/stream")
 async def api_chat_stream(req: ChatStreamRequest) -> StreamingResponse:
-    """异步 SSE 流式问答：支持全库 AI 路由(kb)、极速本地 BM25(bm25) 与单篇伴读(doc)."""
+    """异步 SSE 流式问答：支持全库 AI 路由(kb)、极速本地 BM25(bm25)、单篇伴读(doc)、会话持久化与 <kb_action> 知识沉淀."""
 
     async def event_generator() -> AsyncGenerator[str, None]:
         cfg = load_config()
+        session_id = (req.sessionId or "").strip()
         mode = (req.mode or "kb").strip().lower()
+        chosen_model = (req.model or "").strip() or cfg.llm_model
         question = (req.question or "").strip()
         current_path = (req.currentPath or "").strip()
         selected_quote = (req.selectedQuote or "").strip()
         history = req.history if isinstance(req.history, list) else []
+        enable_kb_write = bool(req.enableKbWrite)
 
         if not question:
             yield _sse_event("error", {"message": "请输入问题"})
@@ -90,6 +298,51 @@ async def api_chat_stream(req: ChatStreamRequest) -> StreamingResponse:
             return
 
         try:
+            # 1. 自动绑定/创建 SQLite 会话，并在首条事件推送 session 元数据
+            detail = CHAT_STORE.get_session_detail(session_id) if session_id else None
+            db_messages: List[Dict[str, Any]] = []
+            if not detail:
+                session_dict = CHAT_STORE.create_session(
+                    title=question[:28].strip() or "新对话",
+                    mode=mode,
+                    model=chosen_model,
+                    bound_doc_path=current_path if mode == "doc" else "",
+                )
+                session_id = session_dict["id"]
+            else:
+                session_dict = detail["session"]
+                db_messages = detail["messages"]
+                update_kwargs: Dict[str, Any] = {}
+                if session_dict["title"] == "新对话" and session_dict["messageCount"] == 0:
+                    update_kwargs["title"] = question[:28].strip() or "新对话"
+                if chosen_model and session_dict.get("model") != chosen_model:
+                    update_kwargs["model"] = chosen_model
+                if mode and session_dict.get("mode") != mode:
+                    update_kwargs["mode"] = mode
+                if mode == "doc" and current_path and session_dict.get("boundDocPath") != current_path:
+                    update_kwargs["bound_doc_path"] = current_path
+                if update_kwargs:
+                    updated = CHAT_STORE.update_session(session_id, **update_kwargs)
+                    if updated:
+                        session_dict = updated
+
+            yield _sse_event("session", {"session": session_dict})
+
+            if not history and db_messages:
+                history = [
+                    {"role": m["role"], "content": m["content"]}
+                    for m in db_messages[-8:]
+                ]
+
+            user_msg = CHAT_STORE.append_message(
+                session_id=session_id,
+                role="user",
+                content=question,
+                selected_quote=selected_quote,
+                model=chosen_model,
+            )
+            user_msg_id = int(user_msg["id"])
+
             KB.refresh()
             selected_paths: List[str] = []
 
@@ -99,7 +352,7 @@ async def api_chat_stream(req: ChatStreamRequest) -> StreamingResponse:
             elif mode == "bm25":
                 yield _sse_event(
                     "status",
-                    {"stage": "routing", "message": "正在极速 BM25 检索全库 Top-5 笔记…"},
+                    {"stage": "routing", "message": "正在极速 FTS5/BM25 检索全库 Top-5 笔记…"},
                 )
                 bm25_hits = KB.search(question, limit=5)
                 selected_paths = [h["path"] for h in bm25_hits]
@@ -119,6 +372,7 @@ async def api_chat_stream(req: ChatStreamRequest) -> StreamingResponse:
                     valid_paths=list(KB.docs.keys()),
                     fallback_paths=fallback_paths,
                     max_docs=5,
+                    model=chosen_model,
                 )
                 if not selected_paths and current_path in KB.docs:
                     selected_paths = [current_path]
@@ -159,6 +413,24 @@ async def api_chat_stream(req: ChatStreamRequest) -> StreamingResponse:
                 "2. 明确区分「公开电化学/工程原理」与「内部业务口径」；若文档中没有内部具体数值，请诚实说明“知识库暂未记录内部口径，可在对应文档的内部补充区补全”，严禁编造内部数据。\n"
                 "3. 回答结构清晰、直击工程要点，必要时使用 Markdown 表格或公式。"
             )
+            if enable_kb_write:
+                internal_catalog = _build_internal_kb_catalog(max_chars=2500)
+                system_prompt += (
+                    "\n\n【对话驱动知识库自动沉淀协议】\n"
+                    "仅当用户在对话中提供了新的公司内部业务口径、评审结论、测试阈值、项目实验记录，"
+                    "或者明确要求“记下来/存入知识库/补充到笔记”时，才触发知识写入提议（纯通用原理闲聊问答绝对不要滥发写入提议）：\n"
+                    "1. 请先用清晰自然的 Markdown 回答用户。\n"
+                    "2. 然后在回答**最末尾**附带 1 个（或按需多个）`<kb_action>JSON对象</kb_action>` 标签，JSON 格式严格为：\n"
+                    '   `{"type": "append" | "create", "folder": "10-internal" | "20-projects" | "99-inbox", '
+                    '"path": "10-internal/目标已有文件.md (type为append时必填)", '
+                    '"title": "笔记或追加小节标题", "summary": "一句话摘要", '
+                    '"tags": ["标签1", "标签2"], "content": "规范的 Markdown 正文，可含表格、公式及 [[关联文档标题]] 双链"}`\n'
+                    "3. 优先对比下方【现有内部笔记目录】：若主题契合已有内部笔记，优先使用 `\"type\": \"append\"` 增量追加到该 `path`；"
+                    "若是全新课题或业务模块则使用 `\"type\": \"create\"`。\n"
+                    "4. 严禁针对 `00-public/` 公开原理区发起任何写入提议。\n\n"
+                    f"【现有内部笔记目录】\n{internal_catalog}"
+                )
+
             context_text = (
                 "\n\n".join(context_blocks)
                 if context_blocks
@@ -166,11 +438,22 @@ async def api_chat_stream(req: ChatStreamRequest) -> StreamingResponse:
             )
 
             messages: List[Dict[str, str]] = [{"role": "system", "content": system_prompt}]
-            for h in history[-6:]:
+            cleaned_hist: List[Dict[str, str]] = []
+            for h in history[-8:]:
                 role = h.get("role")
                 content = h.get("content")
                 if role in {"user", "assistant"} and isinstance(content, str) and content.strip():
-                    messages.append({"role": role, "content": content[:3000]})
+                    text_val = content[:3000]
+                    # 防止上一轮用户中途停止生成导致连续两条同角色消息（deepseek-reasoner 强制要求 user/assistant 交替）
+                    if cleaned_hist and cleaned_hist[-1]["role"] == role:
+                        cleaned_hist[-1]["content"] += f"\n\n{text_val}"
+                    else:
+                        cleaned_hist.append({"role": role, "content": text_val})
+            if cleaned_hist and cleaned_hist[-1]["role"] == "user":
+                cleaned_hist.pop()
+            if cleaned_hist and cleaned_hist[0]["role"] == "assistant":
+                cleaned_hist.pop(0)
+            messages.extend(cleaned_hist)
 
             user_parts = [f"【知识库参考文档】\n{context_text}"]
             if selected_quote:
@@ -179,10 +462,68 @@ async def api_chat_stream(req: ChatStreamRequest) -> StreamingResponse:
 
             messages.append({"role": "user", "content": "\n\n".join(user_parts)})
 
-            async for chunk in async_chat_stream(cfg, messages):
-                yield _sse_event(chunk["type"], {"content": chunk["content"]})
+            action_filter = _KbActionStreamFilter()
+            reasoning_parts: List[str] = []
+            reasoning_start: Optional[float] = None
+            reasoning_end: Optional[float] = None
+            saw_first_delta = False
 
-            yield _sse_event("done", {"ok": True})
+            async for chunk in async_chat_stream(cfg, messages, model=chosen_model):
+                ctype = chunk.get("type")
+                ctext = str(chunk.get("content") or "")
+                if ctype == "reasoning":
+                    if reasoning_start is None:
+                        reasoning_start = time.monotonic()
+                    reasoning_end = time.monotonic()
+                    reasoning_parts.append(ctext)
+                    yield _sse_event("reasoning", {"content": ctext})
+                elif ctype == "delta":
+                    if reasoning_start is not None and not saw_first_delta:
+                        reasoning_end = time.monotonic()
+                        saw_first_delta = True
+                    visible = action_filter.feed(ctext)
+                    if visible:
+                        yield _sse_event("delta", {"content": visible})
+
+            trailing = action_filter.flush()
+            if trailing:
+                yield _sse_event("delta", {"content": trailing})
+
+            reasoning_sec = (
+                round(max(0.0, reasoning_end - reasoning_start), 1)
+                if (reasoning_start is not None and reasoning_end is not None)
+                else 0.0
+            )
+            kb_actions = action_filter.parse_actions()
+            if kb_actions:
+                yield _sse_event("kb_actions", {"actions": kb_actions})
+
+            clean_content = action_filter.clean_text.rstrip()
+            asst_msg = CHAT_STORE.append_message(
+                session_id=session_id,
+                role="assistant",
+                content=clean_content,
+                reasoning="".join(reasoning_parts),
+                reasoning_sec=reasoning_sec,
+                sources=sources_meta,
+                kb_actions=kb_actions,
+                model=chosen_model,
+            )
+            asst_msg_id = int(asst_msg["id"])
+
+            latest_detail = CHAT_STORE.get_session_detail(session_id)
+            updated_session = latest_detail["session"] if latest_detail else session_dict
+
+            yield _sse_event(
+                "done",
+                {
+                    "ok": True,
+                    "session": updated_session,
+                    "userMessageId": user_msg_id,
+                    "assistantMessageId": asst_msg_id,
+                    "reasoningSec": reasoning_sec,
+                },
+            )
         except LLMClientError as exc:
             yield _sse_event("error", {"message": str(exc)})
         except Exception as exc:
@@ -204,6 +545,7 @@ async def api_organize_stream(req: OrganizeStreamRequest) -> StreamingResponse:
         cfg = load_config()
         raw_notes = (req.rawNotes or "").strip()
         target_folder = (req.folder or "10-internal").strip()
+        chosen_model = (req.model or "").strip() or cfg.llm_model
 
         if not raw_notes:
             yield _sse_event("error", {"message": "请先粘贴待整理的零散记录或会议碎片"})
@@ -232,7 +574,7 @@ async def api_organize_stream(req: OrganizeStreamRequest) -> StreamingResponse:
                 },
             ]
             yield _sse_event("status", {"stage": "organizing", "message": "正在按知识库规范编译整理…"})
-            async for chunk in async_chat_stream(cfg, messages):
+            async for chunk in async_chat_stream(cfg, messages, model=chosen_model):
                 yield _sse_event(chunk["type"], {"content": chunk["content"]})
             yield _sse_event("done", {"ok": True})
         except LLMClientError as exc:

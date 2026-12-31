@@ -11,7 +11,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from backend.routers import ai, docs, mcp
+from backend.routers import ai, chats, docs, mcp
 from config import KB_DIR, STATIC_DIR
 from kb_engine import ALLOWED_ASSET_EXTS
 
@@ -22,9 +22,9 @@ mimetypes.add_type("font/woff2", ".woff2")
 mimetypes.add_type("image/svg+xml", ".svg")
 
 LOCAL_ORIGIN_HOSTS = frozenset({"127.0.0.1", "localhost"})
-WRITE_METHODS = frozenset({"POST", "PUT", "DELETE"})
+WRITE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
-app = FastAPI(title="CELL·KB API", version="2.0.0")
+app = FastAPI(title="CELL·KB API", version="2.1.0")
 
 
 @app.exception_handler(StarletteHTTPException)
@@ -84,6 +84,7 @@ async def local_security_middleware(request: Request, call_next: Any) -> Respons
 
 # 挂载业务路由
 app.include_router(docs.router)
+app.include_router(chats.router)
 app.include_router(ai.router)
 app.include_router(mcp.router)
 
