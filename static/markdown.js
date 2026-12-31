@@ -66,7 +66,28 @@ window.CellKBMarkdown = (() => {
     return html;
   }
 
-  async function enhance(container, { onOpenDoc, onUnresolved } = {}) {
+  function resolveRelativeKbPath(docPath, relSrc) {
+    const baseParts = String(docPath || "").split("/");
+    baseParts.pop(); // 去掉当前文件名
+    for (const seg of String(relSrc || "").split("/")) {
+      if (!seg || seg === ".") continue;
+      if (seg === "..") baseParts.pop();
+      else baseParts.push(seg);
+    }
+    return baseParts.join("/");
+  }
+
+  async function enhance(container, { onOpenDoc, onUnresolved, currentDocPath } = {}) {
+    // 0. 将 Markdown 中的相对路径图片自动解析到本地 /kb-asset/ 路由（完全离线渲染）
+    if (currentDocPath) {
+      container.querySelectorAll("img").forEach((img) => {
+        const rawSrc = img.getAttribute("src") || "";
+        if (!rawSrc || /^(https?:|data:|\/)/i.test(rawSrc)) return;
+        const resolved = resolveRelativeKbPath(currentDocPath, rawSrc);
+        img.setAttribute("src", `/kb-asset/${resolved.split("/").map(encodeURIComponent).join("/")}`);
+      });
+    }
+
     // 1. Obsidian Callout 解析（保留多行正文与其中的双链/公式）
     container.querySelectorAll("blockquote").forEach((bq) => {
       const firstP = bq.querySelector("p");

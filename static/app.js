@@ -188,6 +188,7 @@ async function openDoc(relPath, pushHash = true) {
   const bodyEl = $("#markdown-body");
   bodyEl.innerHTML = MD.render(doc.body, state.linkMap);
   await MD.enhance(bodyEl, {
+    currentDocPath: doc.path,
     onOpenDoc: (p) => openDoc(p),
     onUnresolved: (name) => showToast(`未找到笔记「${name}」，可点右上角「+ 新建」创建`),
   });
@@ -283,6 +284,7 @@ function updateEditorPreview() {
     const pv = $("#editor-preview");
     pv.innerHTML = MD.render(stripped, state.linkMap);
     await MD.enhance(pv, {
+      currentDocPath: state.currentDoc?.path || "",
       onOpenDoc: (p) => {
         setEditMode(false);
         openDoc(p);

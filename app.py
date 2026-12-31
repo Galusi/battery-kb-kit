@@ -141,6 +141,10 @@ class KBRequestHandler(BaseHTTPRequestHandler):
                 self._send_json({"fingerprint": KB.get_fingerprint()})
                 return
 
+            if path.startswith("/kb-asset/"):
+                self._serve_kb_asset(unquote(path[len("/kb-asset/") :]))
+                return
+
             # 静态前端资源
             self._serve_static(path)
         except Exception as exc:
@@ -433,6 +437,31 @@ class KBRequestHandler(BaseHTTPRequestHandler):
             return
 
         self._send_json({"ok": True, "filename": filename, "text": text[:40000]})
+
+    def _serve_kb_asset(self, rel_asset: str) -> None:
+        """安全提供知识库内部的本地图片资源（支持 00-public/assets 与 10-internal/assets）."""
+        clean = rel_asset.strip().replace("\\", "/").lstrip("/")
+        kb_root = KB_DIR.resolve()
+        file_path = (kb_root / clean).resolve()
+        allowed_exts = {".svg", ".png", ".jpg", ".jpeg", ".webp", ".gif"}
+        if (
+            not file_path.is_relative_to(kb_root)
+            or not file_path.is_file()
+            or file_path.suffix.lower() not in allowed_exts
+        ):
+            self._send_error_json("图片资源不存在或类型不允许", status=404)
+            return
+
+        mime, _ = mimetypes.guess_type(str(file_path))
+        if not mime:
+            mime = "application/octet-stream"
+        data = file_path.read_bytes()
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", mime)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-cache")
+        self.end_headers()
+        self.wfile.write(data)
 
     def _serve_static(self, req_path: str) -> None:
         clean = req_path.lstrip("/")

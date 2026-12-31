@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 360" width="960" height="360">
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#111827"/>
+    </linearGradient>
+    <linearGradient id="stageBar" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#1f2328"/>
+      <stop offset="22%" stop-color="#283a62"/>
+      <stop offset="48%" stop-color="#96472f"/>
+      <stop offset="76%" stop-color="#d7a73b"/>
+      <stop offset="92%" stop-color="#dce4ee"/>
+      <stop offset="100%" stop-color="#8b929c"/>
+    </linearGradient>
+    <filter id="grain">
+      <feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="2" stitchTiles="stitch" result="n"/>
+      <feColorMatrix type="saturate" values="0" in="n" result="g"/>
+      <feComponentTransfer in="g" result="a">
+        <feFuncA type="linear" slope="0.16"/>
+      </feComponentTransfer>
+      <feBlend mode="overlay" in="SourceGraphic" in2="a"/>
+    </filter>
+  </defs>
+
+  <rect width="960" height="360" rx="14" fill="url(#bgGrad)"/>
+  <text x="32" y="40" fill="#f8fafc" font-family="-apple-system,PingFang SC,Microsoft YaHei,sans-serif" font-size="18" font-weight="700">石墨负极分级嵌锂光学显色卡（Li-GICs Staging &amp; 满充显影物理原理）</text>
+  <text x="32" y="62" fill="#94a3b8" font-family="-apple-system,PingFang SC,Microsoft YaHei,sans-serif" font-size="12.5">满充态（100% SOC）下正常石墨呈鲜明金黄色 LiC₆，任何欠嵌锂、失液或析锂都会呈现强视觉色差，天然构成“电化学显影底片”</text>
+
+  <!-- Continuous spectrum strip -->
+  <rect x="32" y="82" width="896" height="18" rx="9" fill="url(#stageBar)" stroke="#334155" stroke-width="1"/>
+  <text x="42" y="116" fill="#94a3b8" font-family="ui-monospace,monospace" font-size="11">0% SOC (脱锂)</text>
+  <text x="230" y="116" fill="#94a3b8" font-family="ui-monospace,monospace" font-size="11">~20–30% SOC</text>
+  <text x="430" y="116" fill="#94a3b8" font-family="ui-monospace,monospace" font-size="11">~50–60% SOC</text>
+  <text x="618" y="116" fill="#fbbf24" font-family="ui-monospace,monospace" font-size="11" font-weight="700">~100% SOC 正常满充区</text>
+  <text x="790" y="116" fill="#f87171" font-family="ui-monospace,monospace" font-size="11" font-weight="700">φ_n &lt; 0V 析锂红线</text>
+
+  <!-- 5 Swatch Cards -->
+  <!-- Card 1: Pristine / Unlithiated -->
+  <g transform="translate(32,134)">
+    <rect width="168" height="196" rx="10" fill="#1e293b" stroke="#334155"/>
+    <rect x="12" y="12" width="144" height="70" rx="7" fill="#23262b" filter="url(#grain)" stroke="#475569"/>
+    <text x="14" y="104" fill="#f1f5f9" font-family="-apple-system,PingFang SC,sans-serif" font-size="13" font-weight="700">纯石墨 / 未嵌锂</text>
+    <text x="14" y="122" fill="#cbd5e1" font-family="ui-monospace,monospace" font-size="11">C₆ (无锂 / 稀相)</text>
+    <text x="14" y="142" fill="#94a3b8" font-family="-apple-system,PingFang SC,sans-serif" font-size="11">电位：&gt; 0.25 V vs Li</text>
+    <text x="14" y="160" fill="#94a3b8" font-family="-apple-system,PingFang SC,sans-serif" font-size="11">颜色：深黑 / 暗灰</text>
+    <text x="14" y="179" fill="#fca5a5" font-family="-apple-system,PingFang SC,sans-serif" font-size="11">异常指向：干斑/气斑/失液</text>
+  </g>
+
+  <!-- Card 2: Stage III/IV Blue -->
+  <g transform="translate(214,134)">
+    <rect width="168" height="196" rx="10" fill="#1e293b" stroke="#334155"/>
+    <rect x="12" y="12" width="144" height="70" rx="7" fill="#2b3d66" filter="url(#grain)" stroke="#475569"/>
+    <text x="14" y="104" fill="#f1f5f9" font-family="-apple-system,PingFang SC,sans-serif" font-size="13" font-weight="700">低嵌锂中间相</text>
+    <text x="14" y="122" fill="#cbd5e1" font-family="ui-monospace,monospace" font-size="11">Stage III/IV · LiC₁₈–₂₄</text>
+    <text x="14" y="142" fill="#94a3b8" font-family="-apple-system,PingFang SC,sans-serif" font-size="11">电位：~0.14–0.21 V</text>
+    <text x="14" y="160" fill="#94a3b8" font-family="-apple-system,PingFang SC,sans-serif" font-size="11">颜色：深蓝 / 蓝灰</text>
+    <text x="14" y="179" fill="#fde68a" font-family="-apple-system,PingFang SC,sans-serif" font-size="11">异常指向：严重极化欠嵌</text>
+  </g>
+
+  <!-- Card 3: Stage II Red/Copper -->
+  <g transform="translate(396,134)">
+    <rect width="168" height="196" rx="10" fill="#1e293b" stroke="#334155"/>
+    <rect x="12" y="12" width="144" height="70" rx="7" fill="#96472f" filter="url(#grain)" stroke="#b45309"/>
+    <text x="14" y="104" fill="#f1f5f9" font-family="-apple-system,PingFang SC,sans-serif" font-size="13" font-weight="700">二阶半嵌锂相</text>
+    <text x="14" y="122" fill="#cbd5e1" font-family="ui-monospace,monospace" font-size="11">Stage II · LiC₁₂</text>
+    <text x="14" y="142" fill="#94a3b8" font-family="-apple-system,PingFang SC,sans-serif" font-size="11">电位：~0.11–0.12 V</text>
+    <text x="14" y="160" fill="#94a3b8" font-family="-apple-system,PingFang SC,sans-serif" font-size="11">颜色：红铜 / 暗红棕</text>
+    <text x="14" y="179" fill="#fde68a" font-family="-apple-system,PingFang SC,sans-serif" font-size="11">异常指向：局部欠充/阻抗高</text>
+  </g>
+
+  <!-- Card 4: Stage I Gold (Target Normal) -->
+  <g transform="translate(578,134)">
+    <rect width="168" height="196" rx="10" fill="#1e293b" stroke="#eab308" stroke-width="1.6"/>
+    <rect x="12" y="12" width="144" height="70" rx="7" fill="#d7a73b" filter="url(#grain)" stroke="#facc15"/>
+    <text x="14" y="104" fill="#fde047" font-family="-apple-system,PingFang SC,sans-serif" font-size="13" font-weight="700">一阶满嵌锂相 ★</text>
+    <text x="14" y="122" fill="#fef08a" font-family="ui-monospace,monospace" font-size="11">Stage I · LiC₆ (满充)</text>
+    <text x="14" y="142" fill="#cbd5e1" font-family="-apple-system,PingFang SC,sans-serif" font-size="11">电位：~0.08 V vs Li</text>
+    <text x="14" y="160" fill="#cbd5e1" font-family="-apple-system,PingFang SC,sans-serif" font-size="11">颜色：均匀金黄 (高 S)</text>
+    <text x="14" y="179" fill="#4ade80" font-family="-apple-system,PingFang SC,sans-serif" font-size="11">状态：健康满充正常基底</text>
+  </g>
+
+  <!-- Card 5: Metallic Li Plating & Dead Li -->
+  <g transform="translate(760,134)">
+    <rect width="168" height="196" rx="10" fill="#1e293b" stroke="#ef4444" stroke-width="1.6"/>
+    <rect x="12" y="12" width="70" height="70" rx="7" fill="#dfe6ee" filter="url(#grain)" stroke="#f8fafc"/>
+    <rect x="86" y="12" width="70" height="70" rx="7" fill="#8b929c" filter="url(#grain)" stroke="#cbd5e1"/>
+    <text x="20" y="51" fill="#1e293b" font-family="-apple-system,sans-serif" font-size="10.5" font-weight="700">新鲜析锂</text>
+    <text x="96" y="51" fill="#0f172a" font-family="-apple-system,sans-serif" font-size="10.5" font-weight="700">死锂灰痂</text>
+    <text x="14" y="104" fill="#fca5a5" font-family="-apple-system,PingFang SC,sans-serif" font-size="13" font-weight="700">金属析锂 / 死锂</text>
+    <text x="14" y="122" fill="#cbd5e1" font-family="ui-monospace,monospace" font-size="11">Li⁰ (金属沉积)</text>
+    <text x="14" y="142" fill="#94a3b8" font-family="-apple-system,PingFang SC,sans-serif" font-size="11">电位：φ_n &lt; 0 V vs Li</text>
+    <text x="14" y="160" fill="#94a3b8" font-family="-apple-system,PingFang SC,sans-serif" font-size="11">颜色：银白亮霜 / 灰暗</text>
+    <text x="14" y="179" fill="#f87171" font-family="-apple-system,PingFang SC,sans-serif" font-size="11">高危：掉容跳水 + 内短路</text>
+  </g>
+</svg>

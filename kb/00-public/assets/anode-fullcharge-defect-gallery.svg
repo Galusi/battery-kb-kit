@@ -1,0 +1,140 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 660" width="960" height="660">
+  <defs>
+    <linearGradient id="goldBase" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#d9ab3f"/>
+      <stop offset="50%" stop-color="#cfa035"/>
+      <stop offset="100%" stop-color="#c3922c"/>
+    </linearGradient>
+    <radialGradient id="gasPocket" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#1e2126"/>
+      <stop offset="48%" stop-color="#282c33"/>
+      <stop offset="68%" stop-color="#8b4730"/>
+      <stop offset="82%" stop-color="#e3ebf3"/>
+      <stop offset="93%" stop-color="#d8e1eb" stop-opacity="0.75"/>
+      <stop offset="100%" stop-color="#cfa035" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="platingPatch" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#edf2f7"/>
+      <stop offset="62%" stop-color="#d5dee8"/>
+      <stop offset="88%" stop-color="#c2ccd8" stop-opacity="0.75"/>
+      <stop offset="100%" stop-color="#cfa035" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="underLith" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#2f4169"/>
+      <stop offset="42%" stop-color="#8d462e"/>
+      <stop offset="78%" stop-color="#b46a34" stop-opacity="0.8"/>
+      <stop offset="100%" stop-color="#cfa035" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="deadLi" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#7c838d"/>
+      <stop offset="58%" stop-color="#9aa1ab"/>
+      <stop offset="85%" stop-color="#adb3bc" stop-opacity="0.65"/>
+      <stop offset="100%" stop-color="#cfa035" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="electrodeTex">
+      <feTurbulence type="fractalNoise" baseFrequency="0.65" numOctaves="3" result="noise"/>
+      <feColorMatrix type="saturate" values="0" in="noise" result="gray"/>
+      <feComponentTransfer in="gray" result="soft">
+        <feFuncA type="linear" slope="0.14"/>
+      </feComponentTransfer>
+      <feBlend mode="overlay" in="SourceGraphic" in2="soft"/>
+    </filter>
+  </defs>
+
+  <rect width="960" height="660" rx="14" fill="#0f172a"/>
+  <text x="28" y="38" fill="#f8fafc" font-family="-apple-system,PingFang SC,Microsoft YaHei,sans-serif" font-size="18" font-weight="700">满充阳极界面（100% SOC 拆解）六大典型视觉缺陷例图图谱（示意图）</text>
+  <text x="28" y="60" fill="#94a3b8" font-family="-apple-system,PingFang SC,Microsoft YaHei,sans-serif" font-size="12.5">色度对应真实拆解光学特征：金黄 = 正常 LiC₆ 基底 · 银白 = 金属析锂 · 深黑 = 失液/气斑未嵌锂 · 红铜/深蓝 = 欠嵌锂 · 红褐光亮 = 露铜箔</text>
+
+  <!-- PANEL 1: Normal Healthy Gold -->
+  <g transform="translate(28,80)">
+    <rect width="290" height="266" rx="10" fill="#1e293b" stroke="#334155"/>
+    <rect x="14" y="14" width="262" height="148" rx="6" fill="url(#goldBase)" filter="url(#electrodeTex)"/>
+    <!-- Subtle Overhang dark border (normal) -->
+    <rect x="14" y="14" width="262" height="9" rx="2" fill="#2b2e33" opacity="0.88"/>
+    <rect x="14" y="153" width="262" height="9" rx="2" fill="#2b2e33" opacity="0.88"/>
+    <text x="22" y="21" fill="#cbd5e1" font-family="ui-monospace,monospace" font-size="8.5">Overhang 黑边（正常无正极面对区）</text>
+    <text x="16" y="184" fill="#4ade80" font-family="-apple-system,PingFang SC,sans-serif" font-size="13.5" font-weight="700">① 正常满充界面（基准对照）</text>
+    <text x="16" y="204" fill="#cbd5e1" font-family="-apple-system,PingFang SC,sans-serif" font-size="11.5">外观：全幅均匀金黄色 LiC₆，上下 Overhang</text>
+    <text x="16" y="221" fill="#cbd5e1" font-family="-apple-system,PingFang SC,sans-serif" font-size="11.5">区呈整齐黑边，无银白析锂、无黑斑色差。</text>
+    <text x="16" y="244" fill="#94a3b8" font-family="ui-monospace,monospace" font-size="10.5">HSV 基准：H ≈ 38°–48° · 高 S · 均匀 V</text>
+  </g>
+
+  <!-- PANEL 2: Metallic Lithium Plating (Edge + Patch) -->
+  <g transform="translate(335,80)">
+    <rect width="290" height="266" rx="10" fill="#1e293b" stroke="#ef4444"/>
+    <rect x="14" y="14" width="262" height="148" rx="6" fill="url(#goldBase)" filter="url(#electrodeTex)"/>
+    <!-- Edge plating band along overhang boundary -->
+    <rect x="14" y="14" width="262" height="7" fill="#2b2e33" opacity="0.85"/>
+    <rect x="14" y="21" width="262" height="10" fill="#e5edf5" opacity="0.92"/>
+    <rect x="14" y="155" width="262" height="7" fill="#2b2e33" opacity="0.85"/>
+    <!-- Local bright metallic plating patches -->
+    <ellipse cx="105" cy="92" rx="46" ry="26" fill="url(#platingPatch)"/>
+    <ellipse cx="204" cy="108" rx="34" ry="22" fill="url(#platingPatch)"/>
+    <text x="20" y="29" fill="#0f172a" font-family="-apple-system,sans-serif" font-size="9" font-weight="700">边缘连续析锂白带</text>
+    <text x="16" y="184" fill="#f87171" font-family="-apple-system,PingFang SC,sans-serif" font-size="13.5" font-weight="700">② 金属析锂（边缘带 / 斑块白霜）</text>
+    <text x="16" y="204" fill="#cbd5e1" font-family="-apple-system,PingFang SC,sans-serif" font-size="11.5">外观：银白色/亮灰金属光泽斑块或沿边缘带状。</text>
+    <text x="16" y="221" fill="#cbd5e1" font-family="-apple-system,PingFang SC,sans-serif" font-size="11.5">成因：低温快充、NP 比偏低、压实过高、R角受压</text>
+    <text x="16" y="238" fill="#cbd5e1" font-family="-apple-system,PingFang SC,sans-serif" font-size="11.5">或正极局部面密度偏高导致局部 φ_n &lt; 0 V。</text>
+    <text x="16" y="256" fill="#fca5a5" font-family="ui-monospace,monospace" font-size="10.5">HSV 特征：极低饱和度 S ↓ + 高明度 V ↑</text>
+  </g>
+
+  <!-- PANEL 3: Gas Pocket / Dry Spot (Black Center + White Ring!) -->
+  <g transform="translate(642,80)">
+    <rect width="290" height="266" rx="10" fill="#1e293b" stroke="#f59e0b"/>
+    <rect x="14" y="14" width="262" height="148" rx="6" fill="url(#goldBase)" filter="url(#electrodeTex)"/>
+    <ellipse cx="115" cy="86" rx="52" ry="42" fill="url(#gasPocket)"/>
+    <ellipse cx="212" cy="112" rx="34" ry="26" fill="url(#gasPocket)"/>
+    <line x1="115" y1="86" x2="176" y2="48" stroke="#f8fafc" stroke-width="1" stroke-dasharray="3,2"/>
+    <text x="179" y="45" fill="#f8fafc" font-family="-apple-system,sans-serif" font-size="9.5" font-weight="700">黑心(失液)</text>
+    <text x="179" y="57" fill="#e2e8f0" font-family="-apple-system,sans-serif" font-size="9.5" font-weight="700">+白边(绕流析锂)</text>
+    <text x="16" y="184" fill="#fbbf24" font-family="-apple-system,PingFang SC,sans-serif" font-size="13.5" font-weight="700">③ 气斑 / 浸润干斑（“黑心白边”）</text>
+    <text x="16" y="204" fill="#cbd5e1" font-family="-apple-system,PingFang SC,sans-serif" font-size="11.5">外观：中心深黑未嵌锂，外围常伴一圈银白析锂环。</text>
+    <text x="16" y="221" fill="#cbd5e1" font-family="-apple-system,PingFang SC,sans-serif" font-size="11.5">成因：化成气泡滞留、注液不足或产气顶开极片，</text>
+    <text x="16" y="238" fill="#cbd5e1" font-family="-apple-system,PingFang SC,sans-serif" font-size="11.5">中心断液不反应，电流绕流至环边集中过充析锂。</text>
+    <text x="16" y="256" fill="#fde68a" font-family="ui-monospace,monospace" font-size="10.5">HSV 特征：中心低 V 暗核 + 外环低 S 高 V 白圈</text>
+  </g>
+
+  <!-- PANEL 4: Partial Lithiation (Red/Copper Stage II + Blue) -->
+  <g transform="translate(28,368)">
+    <rect width="290" height="266" rx="10" fill="#1e293b" stroke="#334155"/>
+    <rect x="14" y="14" width="262" height="148" rx="6" fill="url(#goldBase)" filter="url(#electrodeTex)"/>
+    <ellipse cx="148" cy="88" rx="86" ry="48" fill="url(#underLith)"/>
+    <ellipse cx="78" cy="118" rx="44" ry="26" fill="url(#underLith)" opacity="0.8"/>
+    <text x="16" y="184" fill="#fb923c" font-family="-apple-system,PingFang SC,sans-serif" font-size="13.5" font-weight="700">④ 嵌锂不均 / 欠嵌锂红铜斑</text>
+    <text x="16" y="204" fill="#cbd5e1" font-family="-apple-system,PingFang SC,sans-serif" font-size="11.5">外观：金黄基底上出现大片红铜色(LiC₁₂)或深蓝斑。</text>
+    <text x="16" y="221" fill="#cbd5e1" font-family="-apple-system,PingFang SC,sans-serif" font-size="11.5">成因：局部压实过高/孔隙率偏低、涂布面密度不均、</text>
+    <text x="16" y="238" fill="#cbd5e1" font-family="-apple-system,PingFang SC,sans-serif" font-size="11.5">极耳远端压降或局部低温导致未达到完全嵌锂。</text>
+    <text x="16" y="256" fill="#fdba74" font-family="ui-monospace,monospace" font-size="10.5">HSV 特征：H 明显红移 (10°–25°) 或蓝移</text>
+  </g>
+
+  <!-- PANEL 5: Dead Li & Thick SEI Gray Crust -->
+  <g transform="translate(335,368)">
+    <rect width="290" height="266" rx="10" fill="#1e293b" stroke="#334155"/>
+    <rect x="14" y="14" width="262" height="148" rx="6" fill="url(#goldBase)" filter="url(#electrodeTex)"/>
+    <ellipse cx="145" cy="86" rx="95" ry="52" fill="url(#deadLi)"/>
+    <circle cx="98" cy="74" r="14" fill="#6b7280" opacity="0.65"/>
+    <circle cx="176" cy="96" r="18" fill="#6b7280" opacity="0.55"/>
+    <text x="16" y="184" fill="#cbd5e1" font-family="-apple-system,PingFang SC,sans-serif" font-size="13.5" font-weight="700">⑤ 死锂与厚 SEI 灰暗结痂</text>
+    <text x="16" y="204" fill="#cbd5e1" font-family="-apple-system,PingFang SC,sans-serif" font-size="11.5">外观：大片发灰、发雾、无金属亮泽的粉状结痂层。</text>
+    <text x="16" y="221" fill="#cbd5e1" font-family="-apple-system,PingFang SC,sans-serif" font-size="11.5">成因：循环中多次反复析锂被电解液包裹成死锂，</text>
+    <text x="16" y="238" fill="#cbd5e1" font-family="-apple-system,PingFang SC,sans-serif" font-size="11.5">或高温副反应导致 SEI 过度增厚堵塞孔隙。</text>
+    <text x="16" y="256" fill="#94a3b8" font-family="ui-monospace,monospace" font-size="10.5">HSV 特征：低 S + 中低 V（区别于新鲜析锂高 V）</text>
+  </g>
+
+  <!-- PANEL 6: Delamination / Cu Foil + Indent/Wrinkle -->
+  <g transform="translate(642,368)">
+    <rect width="290" height="266" rx="10" fill="#1e293b" stroke="#334155"/>
+    <rect x="14" y="14" width="262" height="148" rx="6" fill="url(#goldBase)" filter="url(#electrodeTex)"/>
+    <!-- Wrinkle / Indent dark crease with flanking white plating -->
+    <path d="M 38 148 Q 92 84 134 22" stroke="#e2e8f0" stroke-width="9" fill="none" opacity="0.82"/>
+    <path d="M 38 148 Q 92 84 134 22" stroke="#22252a" stroke-width="3.5" fill="none"/>
+    <!-- Exposed Copper foil patch -->
+    <path d="M 178 68 C 194 56, 232 62, 240 84 C 248 106, 224 126, 198 118 C 174 110, 166 80, 178 68 Z" fill="#b86b43" stroke="#7c2d12" stroke-width="1.2"/>
+    <text x="182" y="94" fill="#fef3c7" font-family="-apple-system,sans-serif" font-size="9.5" font-weight="700">脱碳露铜</text>
+    <text x="16" y="184" fill="#f97316" font-family="-apple-system,PingFang SC,sans-serif" font-size="13.5" font-weight="700">⑥ 脱碳露铜 &amp; 压痕褶皱析锂</text>
+    <text x="16" y="204" fill="#cbd5e1" font-family="-apple-system,PingFang SC,sans-serif" font-size="11.5">外观：涂层剥落露红褐铜箔；压痕呈黑线伴两翼白边。</text>
+    <text x="16" y="221" fill="#cbd5e1" font-family="-apple-system,PingFang SC,sans-serif" font-size="11.5">成因：粘结剂迁移/附着力差、硅膨胀脱层；极耳</text>
+    <text x="16" y="238" fill="#cbd5e1" font-family="-apple-system,PingFang SC,sans-serif" font-size="11.5">胶带台阶/卷绕褶皱/异物压迫导致局部应力失液。</text>
+    <text x="16" y="256" fill="#fdba74" font-family="ui-monospace,monospace" font-size="10.5">特征：强几何线条/镜面铜反光，常与隔膜粘连</text>
+  </g>
+</svg>
