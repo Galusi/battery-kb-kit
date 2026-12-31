@@ -1,0 +1,25 @@
+# === 企业安全红线：内部知识与本地密钥永不入库 ===
+.env
+.env.local
+*.env
+
+kb/10-internal/*
+!kb/10-internal/.gitkeep
+
+kb/20-projects/*
+!kb/20-projects/.gitkeep
+
+kb/99-inbox/*
+!kb/99-inbox/.gitkeep
+
+# 运行时自动生成的索引文件（含内部笔记摘要，不入库）
+kb/INDEX.md
+
+# Python / 系统杂项
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.DS_Store
+Thumbs.db
+*.log

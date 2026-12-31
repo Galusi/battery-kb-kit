@@ -1,0 +1,10 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "cell-kb": {
+      "type": "local",
+      "command": ["python", "D:/替换为你的实际路径/battery-kb-kit/mcp_server.py"],
+      "enabled": true
+    }
+  }
+}

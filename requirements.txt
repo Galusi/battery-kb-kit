@@ -1,0 +1,2 @@
+# 仅依赖 1 个纯 Python 包（无 Rust/C 编译轮子，Windows + Python 3.13 零坑）
+httpx>=0.25.0
