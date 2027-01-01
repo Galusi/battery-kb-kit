@@ -47,11 +47,15 @@ $$I_{\text{dis}}^{\text{SOC}} = \frac{(\text{SOC} - \text{SOC}_{\min}) \cdot C_{
 
 $$I_{\text{dis,allow}} = \min\left(I_{\text{dis}}^{\text{volt}},\; I_{\text{dis}}^{\text{SOC}},\; I_{\text{dis}}^{\text{design}}\right), \qquad P_{\text{dis,max}} = I_{\text{dis,allow}} \cdot V_{\text{pred}}(\Delta t)$$
 
+> [!note] SOP 与热安全标准对齐
+> - **方法学**：上述“电压约束电流取最小值”的 SOP 框架对应 Plett *Battery Management Systems, Vol. II* Ch. 6 “Voltage-Based Power-Limit Estimation”；脉冲功率边界输入来自 USABC/FreedomCAR HPPC 测试手册（见 [[OCV-SOC与HPPC脉冲内阻测试辨识原理]]）；热容/热模型与 Bernardi 产热校核参见 Plett *Vol. I* Ch. 7。
+> - **标准约束**：储能 BMS 的 SOC/SOP/保护策略需满足 **GB/T 34131-2023**；电芯安全边界需通过 **GB 44240-2024**（浅刺、过充、热失控/热扩散）与 **GB/T 36276-2023**（绝热温升、循环）验证；动力场景对齐 **GB 38031-2020/2025** 与 **IEC 62660-1/-2/-3**；储能系统热失控传播按 **UL 9540A Ed.6**（ANSI/CAN/UL 9540A:2025）分级验证；出口欧盟还需满足 **EU 2023/1542** Annex V 固定式储能安全测试、Art. 14 BMS SOH 数据开放与 Art. 13/77 数字电池护照。
+
 ---
 
 ## 3. 电芯产热物理基础：Bernardi 产热方程
 
-做热管理边界校核、快充温升预测与安全边界分析时，最经典的能量守恒产热公式是 **Bernardi 方程**：
+做热管理边界校核、快充温升预测与安全边界分析时，最经典的能量守恒产热公式是 **Bernardi 方程**（Bernardi, Pawlikowski & Newman, *J. Electrochem. Soc.* 132(1):5–12, 1985）：
 
 $$\dot{Q}_{\text{total}} = \underbrace{I \left(U_{\text{OCV}} - V_{\text{term}}\right)}_{\dot{Q}_{\text{irrev}} \text{ 不可逆极化/焦耳热 } (\ge 0)} \;\;-\;\; \underbrace{I \cdot T \cdot \frac{\partial U_{\text{OCV}}}{\partial T}}_{\dot{Q}_{\text{rev}} \text{ 可逆熵变热（可吸可放）}}$$
 
@@ -70,6 +74,38 @@ $$\Delta T_{\text{adiabatic}} \approx \frac{\int \dot{Q}_{\text{total}}\,dt}{m_{
 - 驱动 SOP 计算的内阻矩阵见 [[OCV-SOC与HPPC脉冲内阻测试辨识原理]]
 - BMS 侧保护阈值与 MAP 表格校验要点见 [[BMS核心交互参数体系全解]]
 - 析锂触发电位判据见 [[析锂与电池老化失效机理]]
+
+---
+
+## 权威教材、标准与开源文献出处
+
+### 教材与专著章节
+- Plett, *Battery Management Systems, Vol. I: Battery Modeling*, Artech House, 2015：Ch. 2 “Equivalent-Circuit Models”、Ch. 7 “Thermal Modeling”（电芯热模型与产热）。
+- Plett, *Battery Management Systems, Vol. II: Equivalent-Circuit Methods*, Artech House, 2015：Ch. 3 “Battery-State Estimation”、Ch. 4 “Battery Health Estimation”、Ch. 6 “Voltage-Based Power-Limit Estimation”（SOP 功率边界）。
+- Newman & Thomas-Alyea, *Electrochemical Systems*, 3rd ed., Wiley, 2004：Ch. 22 “Porous Electrodes”（局部过电位与产热/析锂物理基础）。
+- Bard & Faulkner, *Electrochemical Methods: Fundamentals and Applications*, 2nd ed., Wiley, 2001：Ch. 3 “Kinetics of Electrode Reactions”、Ch. 4 “Mass Transfer by Migration and Diffusion”。
+
+### 标准与法规
+- **GB/T 34131-2023**《电力储能用电池管理系统》（2023-03-17 发布，2023-10-01 实施）：SOC/SOE 误差、采样精度、三级告警与故障录波。
+- **GB/T 36276-2023**《电力储能用锂离子电池》（2023-12-28 发布，2024-07-01 实施）：倍率性能、能量效率、绝热温升与循环寿命。
+- **GB 44240-2024**《电能存储系统用锂蓄电池和电池组 安全要求》（2024-07-24 发布，2025-08-01 实施）：浅刺、过充、热失控与热扩散。
+- **GB 38031-2020**《电动汽车用动力蓄电池安全要求》（及 **GB 38031-2025**，2026-07-01 实施）。
+- **IEC 62660-1:2018**（性能）、**IEC 62660-2:2018**（可靠性与滥用）、**IEC 62660-3:2022**（安全）。
+- **UL 9540A Ed.6**（ANSI/CAN/UL 9540A:2025）：储能系统热失控火蔓延分级测试。
+- **EU 2023/1542**（Annex V 固定式储能安全参数测试、Art. 14 BMS SOH 数据接口、Art. 13/77 数字电池护照）。
+- **USABC** *Electric Vehicle Battery Test Procedures Manual*, Rev. 2 (1996)；**FreedomCAR** *Battery Test Manual for Power-Assist Hybrid Electric Vehicles*, DOE/ID-11069 (2003)（HPPC 功率能力测试）。
+
+### 同行评审论文与公开基准
+- Bernardi, Pawlikowski & Newman (1985), “A General Energy Balance for Battery Systems”, *J. Electrochem. Soc.* 132(1), 5–12, DOI: 10.1149/1.2113792.
+- Plett (2004), “Extended Kalman filtering for battery management systems of LiPB-based HEV battery packs: Part 1–3”, *J. Power Sources* 134(2), 252–292.
+- Hu, Li & Peng (2012), “A comparative study of equivalent circuit models for Li-ion batteries”, *J. Power Sources* 198, 359–367.
+- 公开参数集与基准见 [[同行评审公开电芯物理参数基准集-PyBaMM实测库]]。
+
+### 来源许可与知识库互链
+- 本页含 life908 核验条目的部分按 **CC BY 4.0** 署名：**Wen Xu (徐汶), life908/china-manufacturing-knowledge-base**（https://creativecommons.org/licenses/by/4.0/legalcode）。
+- 教材与文献总导读：[[电化学经典教材与权威文献导读索引]]
+- 公开物性参数基准：[[同行评审公开电芯物理参数基准集-PyBaMM实测库]]
+- 安全强标与法规全景：[[全球锂电安全强标-认证法规与数字电池护照全景]]
 
 ---
 

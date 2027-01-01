@@ -27,6 +27,10 @@ summary: "对比方形、圆柱与软包三大封装形态、卷绕 vs 叠片电
 
 ---
 
+> [!note] 结构与尺寸的公开基准锚点
+> - PyBaMM `Chen2020`（LG M50，5 Ah，2.5–4.2 V）给出电芯主体几何：正/负极涂层厚 $75.6/85.2\,\mu\text{m}$、隔膜 $12\,\mu\text{m}$、铜箔 $12\,\mu\text{m}$、铝箔 $16\,\mu\text{m}$、极片高 $65\,\text{mm}$、展开宽 $1.58\,\text{m}$、电芯体积 $2.42\times10^{-5}\,\text{m}^3$、冷却表面积 $0.00531\,\text{m}^2$；`Prada2013`（A123 LFP，2.3 Ah，2.0–3.6 V）给出电极面积 $0.18\,\text{m}^2$、正/负极厚 $80/34\,\mu\text{m}$、隔膜 $25\,\mu\text{m}$。前者是 1D 展开几何，不等同于外部三维尺寸/壳体壁厚。
+> - 工业产品尺寸参考（CC BY 4.0）：life908 汇总 280Ah/314Ah 方形 LFP 同为 71×173×207 mm（3.2 V，896 Wh / 1004.8 Wh）；500–628Ah 超大方形为 3.2 V、1600–2009.6 Wh；20 尺集装箱对应 314Ah 系统 5.015 MWh（Wen Xu (徐汶), life908/china-manufacturing-knowledge-base,《03-产品分类与参数》）。
+
 ## 2. 电芯内部组装形态：卷绕（Winding） vs 叠片（Stacking）
 
 | 对比项 | 卷绕（方卷 / 圆卷） | 叠片（Z 字叠 / 切叠一体） |
@@ -66,10 +70,33 @@ summary: "对比方形、圆柱与软包三大封装形态、卷绕 vs 叠片电
 
 ---
 
+> [!note] 质量占比 vs 成本占比（口径区分）
+> - 本表是方形动力电芯质量占比经验区间，不是成本占比。life908 04 给出 LFP 电芯物料成本占比（行业经验，未核实）：正极 32%–40%、负极 12%–16%、电解液 10%–15%、隔膜 6%–9%、集流体与壳盖辅材 22%–30%；两套比例口径不同，不能互相替代（Wen Xu (徐汶), life908/china-manufacturing-knowledge-base, CC BY 4.0）。
+> - 开源参数集可用于校核“活性物质/非活性物质”质量预算：`Chen2020` 给出正/负极涂层密度 $3262/1657\,\text{kg/m}^3$、孔隙率 0.335/0.25、活性物体积分数 0.665/0.75，以及铜/铝箔厚度 12/16 μm；其模型未包含壳盖、极耳、绝缘件质量，BOM 质量分解仍需三维结构与称重数据。
+
 ## 5. 关联知识
 
 - 从 BOM 尺寸推导能量密度与参数公式见 [[电芯核心设计参数字典]]
 - 卷绕/叠片及极耳焊接的工艺缺陷见 [[极片与装配缺陷图谱及性能传导链]]
+
+---
+
+## 权威教材、标准与开源文献出处
+
+### 经典教材与章节
+- John S. Newman & Nitash P. Balsara, *Electrochemical Systems* (4th Ed., Wiley, 2021), Ch. 22 “Porous Electrodes”（22.4 电池仿真）。
+- Thomas F. Fuller & John N. Harb, *Electrochemical Engineering* (Wiley, 2018), Ch. 7 “Battery Fundamentals”与 Ch. 10 “Systems Analysis”。
+- Gregory L. Plett, *Battery Management Systems, Volume I: Battery Modeling* (Artech House, 2015), Ch. 3 “Microscale Cell Models”、Ch. 4 “Continuum-Scale Cell Models”与 Ch. 7 “Thermal Modeling”。
+
+### 同行评审论文与工程参考
+- C.-H. Chen et al., “Development of Experimental Techniques for Parameterization of Multi-scale Lithium-ion Battery Models,” *J. Electrochem. Soc.* 167(8), 080534 (2020).
+- E. Prada et al., “A Simplified Electrochemical and Thermal Aging Model of LiFePO4-Graphite Li-Ion Batteries: Power and Capacity Fade Simulations,” *J. Electrochem. Soc.* 160(4), A616 (2013).
+- BatteryDesign.net（Nigel Taylor）电芯/模组结构与产品基准数据库，https://www.batterydesign.net/ （用于横向对标电芯尺寸、容量与 BOM 结构，属工程参考而非同行评审论文）。
+
+### 标准、参数基准与工业口径
+- GB/T 34013-2017《电动汽车用动力蓄电池产品规格尺寸》；GB 38031-2025《电动汽车用动力蓄电池安全要求》。
+- PyBaMM `Chen2020`、`Prada2013` 参数锚点见 [[同行评审公开电芯物理参数基准集-PyBaMM实测库]]；教材与文献导读见 [[电化学经典教材与权威文献导读索引]]。
+- 工业规格口径参考：Wen Xu (徐汶), *life908/china-manufacturing-knowledge-base*（CC BY 4.0），《03-产品分类与参数》《04-材料工艺与成本》。
 
 ---
 

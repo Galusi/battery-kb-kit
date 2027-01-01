@@ -122,6 +122,7 @@ interface KbWorkspaceProps {
 const INTERNAL_FOLDERS = [
   { label: '10-internal（内部业务沉淀）', value: '10-internal' },
   { label: '20-projects（课题与流程专题）', value: '20-projects' },
+  { label: '30-references（书籍文献与标准库）', value: '30-references' },
   { label: '99-inbox（收件箱 / 碎片）', value: '99-inbox' },
 ];
 
@@ -390,7 +391,9 @@ export const KbWorkspace: React.FC<KbWorkspaceProps> = ({
     const folder = target.path.includes('/') ? target.path.split('/')[0] : '10-internal';
     setRenameTarget(target);
     setRenameFolder(
-      ['10-internal', '20-projects', '99-inbox'].includes(folder) ? folder : '10-internal'
+      ['10-internal', '20-projects', '30-references', '99-inbox'].includes(folder)
+        ? folder
+        : '10-internal'
     );
     setRenameTitle(target.title);
   };

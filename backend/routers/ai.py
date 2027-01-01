@@ -462,13 +462,14 @@ async def api_chat_stream(req: ChatStreamRequest) -> StreamingResponse:
                     "或者明确要求“记下来/整理存库/补充到笔记”时，请自动完成分类与结构化整理并触发写入提议（纯通用原理闲聊问答绝对不要滥发写入提议）：\n"
                     "1. 请先用清晰自然的 Markdown 回答用户。\n"
                     "2. 然后在回答**最末尾**附带 1 个（或按需多个）`<kb_action>JSON对象</kb_action>` 标签，JSON 格式严格为：\n"
-                    '   `{"type": "append" | "create", "folder": "10-internal" | "20-projects" | "99-inbox", '
+                    '   `{"type": "append" | "create", "folder": "10-internal" | "20-projects" | "30-references" | "99-inbox", '
                     '"path": "10-internal/目标已有文件.md (type为append时必填)", '
                     '"title": "笔记或追加小节标题", "summary": "一句话摘要", '
                     '"tags": ["标签1", "标签2"], "content": "规范的 Markdown 正文，可含表格、公式及 [[关联文档标题]] 双链"}`\n'
                     "3. **目录自动分类准则（无需向用户反问存哪里，直接自主判断）**：\n"
                     "   - `10-internal`：长期复用的公司内部标准、工艺参数窗口、测试与仿真口径、设备/MES/系统字典、术语缩写、公开机理的内部补充；\n"
                     "   - `20-projects`：带具体电芯型号/课题名/批次的实验数据、评审纪要、阶段总结、失效分析排查记录；\n"
+                    "   - `30-references`：外部电化学/电池工程教材专著章节摘录、学术论文精读、国标/行标/国际标准条款笔记（请在正文中保留书名/期刊、作者、章节/页码或 DOI 出处）；\n"
                     "   - `99-inbox`：一时难以归类的临时想法或零散碎片。\n"
                     "4. 优先对比下方【现有内部笔记目录】：若主题契合已有内部笔记，优先使用 `\"type\": \"append\"` 增量追加到该 `path`；"
                     "若是全新课题或业务模块则使用 `\"type\": \"create\"`。\n"

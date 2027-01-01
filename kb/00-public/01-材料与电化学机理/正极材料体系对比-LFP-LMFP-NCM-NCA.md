@@ -29,6 +29,10 @@ summary: "对比主流动力电池正极材料的晶体结构、锂离子扩散�
 
 ---
 
+> [!note] 公开参数与工业窗口锚点
+> - 表中克容量、压实密度、热失控起始温度是材料/工艺经验区间，不是单一实测值。`Chen2020` 的 LG M50 NMC 正极参数为：最大嵌锂浓度 $c_{s,\max}=63104\,\text{mol/m}^3$、固相扩散系数 $D_s=4\times10^{-15}\,\text{m}^2/\text{s}$（`OKane2022` 加 $E_{D_s}=25\,\text{kJ/mol}$）、颗粒半径 $5.22\,\mu\text{m}$、孔隙率 $0.335$、活性物体积分数 $0.665$、涂层密度 $3262\,\text{kg/m}^3$；`Prada2013` 的 LFP 正极参数为：$c_{s,\max}=22806\,\text{mol/m}^3$、$D_s=5.9\times10^{-18}\,\text{m}^2/\text{s}$、颗粒半径 $50\,\text{nm}$、孔隙率 $0.426$、活性物体积分数 $0.374$。前者对应高镍三元，后者对应纳米 LFP，均属于模型拟合参数，详见 [[同行评审公开电芯物理参数基准集-PyBaMM实测库]]。
+> - LFP 压实密度工业窗口可细化到第四代高压实 2.55–2.65 g/cm³；中国两用物项出口管制 3C901.a.1 项对“压实密度 ≥2.5 g/cm³ 且克容量 ≥156 mAh/g”的高性能磷酸铁锂正极材料设许可要求（Wen Xu (徐汶), life908/china-manufacturing-knowledge-base, CC BY 4.0，综合商务部/海关总署 2025 年第 58 号公告）。
+
 ## 2. 晶体结构与电化学机理差异
 
 ### 2.1 橄榄石结构（LFP / LMFP）
@@ -36,6 +40,9 @@ summary: "对比主流动力电池正极材料的晶体结构、锂离子扩散�
 - **传输瓶颈**：$\text{Li}^+$ 只能沿 b 轴**一维隧道**迁移，任意点缺陷（Fe 占 Li 位）都会直接堵死整条通道；且本征电子电导率极低（约 $10^{-9}\text{ S/cm}$）。
 - **工程对策**：**纳米化**（缩短扩散路径）+ **碳包覆**（构建表面导电网络）+ 复合导电剂（SP + CNT）；但纳米化会降低振实/压实密度，因此需要在粒径级配（大小颗粒搭配）上做精细优化。
 - **BMS 侧影响**：LFP 在 20%~85% SOC 区间属于两相转变（$\text{LiFePO}_4 \leftrightarrow \text{FePO}_4$），开路电压平台极其平坦（电压差仅几十毫伏），导致 BMS 极难仅靠 OCV 估算 SOC，详见 [[OCV-SOC与HPPC脉冲内阻测试辨识原理]]。
+
+> [!note] 输运参数的量级校准
+> - LFP 本征电子电导率约 $10^{-9}\,\text{S/cm}$ 是未改性 LFP 的文献量级（Padhi et al., 1997）；`Prada2013` 对 LFP 正极取固相 $D_s=5.9\times10^{-18}\,\text{m}^2/\text{s}$，比 `Chen2020` 的 NMC（$4\times10^{-15}\,\text{m}^2/\text{s}$）低约 3 个数量级，但 LFP 颗粒半径仅 50 nm（NMC 为 5.22 μm），按 $R_p^2/D_s$ 估算的特征扩散时间反而在数百秒量级，说明“纳米化缩短路径”可以补偿本征扩散慢。
 
 ### 2.2 层状结构（NCM / NCA）
 - **元素分工（三元协同）**：
@@ -69,11 +76,35 @@ $$Q_{\text{theo}} = \frac{n F}{3.6 \cdot M}$$
 
 ---
 
+> [!note] 理论容量与模型 $c_{s,\max}$ 的换算
+> - 对 $\text{LiFePO}_4$（$M=157.76\,\text{g/mol}$），$n=1$ 给出 $Q_{\text{theo}}\approx169.9\,\text{mAh/g}$。`Prada2013` 的 LFP $c_{s,\max}=22806\,\text{mol/m}^3$ 按 LFP 真密度约 3.6 g/cm³ 折算同样落在约 170 mAh/g 量级，可作为“模型上限浓度 ↔ 克容量”的交叉校验；实际材料克容量受碳包覆、粒径、掺杂与截止电压影响。
+
 ## 5. 关联知识
 
 - 匹配负极与 NP 比关系见 [[负极材料与硅碳膨胀机理]] 与 [[电芯核心设计参数字典]]
 - 高镍微裂纹与老化失效链路见 [[析锂与电池老化失效机理]]
 - 设计权衡关系见 [[设计参数与性能耦合权衡矩阵]]
+
+---
+
+## 权威教材、标准与开源文献出处
+
+### 经典教材与章节
+- John S. Newman & Nitash P. Balsara, *Electrochemical Systems* (4th Ed., Wiley, 2021), Part A 电化学池热力学与 Ch. 8 “Electrode Kinetics”、Ch. 22 “Porous Electrodes”。
+- Thomas F. Fuller & John N. Harb, *Electrochemical Engineering* (Wiley, 2018), Ch. 3 “Electrochemical Kinetics”、Ch. 7 “Battery Fundamentals”。
+- Allen J. Bard & Larry R. Faulkner, *Electrochemical Methods* (2nd Ed., Wiley, 2001), Ch. 5 “Basic Potential Step Methods”（用于理解正极材料的扩散/电位阶跃表征）。
+
+### 同行评审论文
+- A. K. Padhi, K. S. Nanjundaswamy & J. B. Goodenough, “Phospho-olivines as Positive-Electrode Materials for Rechargeable Lithium Batteries,” *J. Electrochem. Soc.* 144(4), 1188 (1997).
+- C.-H. Chen et al., “Development of Experimental Techniques for Parameterization of Multi-scale Lithium-ion Battery Models,” *J. Electrochem. Soc.* 167(8), 080534 (2020).
+- E. Prada et al., “A Simplified Electrochemical and Thermal Aging Model of LiFePO4-Graphite Li-Ion Batteries: Power and Capacity Fade Simulations,” *J. Electrochem. Soc.* 160(4), A616 (2013).
+- S. E. J. O'Kane et al., “Lithium-ion battery degradation: how to model it,” *Phys. Chem. Chem. Phys.* 24, 7909–7922 (2022)（`OKane2022` 中 NMC 扩散活化能参数来源）。
+
+### 标准、参数基准与法规
+- GB/T 30835-2014《锂离子电池用炭复合磷酸铁锂正极材料》；GB/T 33822-2025《纳米磷酸铁锂》；GB/T 42161-2022《磷酸铁锂电化学性能测试 首次放电比容量及首次充放电效率测试方法》；GB/T 42260-2022《磷酸铁锂电化学性能测试 循环寿命测试方法》。
+- 商务部、海关总署公告 2025 年第 58 号（3C901.a.1 项，高性能磷酸铁锂正极材料出口管制）。
+- PyBaMM `Chen2020`、`Prada2013`、`OKane2022` 参数锚点见 [[同行评审公开电芯物理参数基准集-PyBaMM实测库]]；教材与文献导读见 [[电化学经典教材与权威文献导读索引]]。
+- 工业规格口径参考：Wen Xu (徐汶), *life908/china-manufacturing-knowledge-base*（CC BY 4.0），《04-材料工艺与成本》。
 
 ---
 

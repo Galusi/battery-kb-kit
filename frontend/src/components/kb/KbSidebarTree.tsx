@@ -45,6 +45,7 @@ export const KbSidebarTree: React.FC<KbSidebarTreeProps> = ({
     'sec:00-public',
     'sec:10-internal',
     'sec:20-projects',
+    'sec:30-references',
     'sec:99-inbox',
   ]);
 

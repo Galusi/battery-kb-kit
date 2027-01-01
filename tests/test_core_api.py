@@ -133,13 +133,75 @@ class CoreApiTestCase(unittest.TestCase):
 
         sections = {s["id"]: s for s in data["sections"]}
         self.assertEqual(
-            set(sections.keys()), {"00-public", "10-internal", "20-projects", "99-inbox"}
+            set(sections.keys()),
+            {"00-public", "10-internal", "20-projects", "30-references", "99-inbox"},
         )
         internal_files = [f["path"] for f in sections["10-internal"]["files"]]
         self.assertIn("10-internal/正极工艺参数.md", internal_files)
 
         projects_folders = [f["name"] for f in sections["20-projects"]["folders"]]
         self.assertIn("快充项目", projects_folders)
+
+    def test_references_create_and_apply_action(self) -> None:
+        # 手动新建：允许写入 30-references
+        resp = self.create_doc(
+            "30-references",
+            "电化学原理精读",
+            "电化学原理精读",
+            summary="教材章节摘录",
+            tags=["书籍文献", "标准"],
+            body="## 第一章\n\n电极过程动力学摘录。",
+        )
+        self.assertEqual(resp.status_code, 201)
+        created_path = resp.json()["doc"]["path"]
+        self.assertEqual(created_path, "30-references/电化学原理精读.md")
+
+        resp = self.client.get("/api/tree")
+        self.assertEqual(resp.status_code, 200)
+        sections = {s["id"]: s for s in resp.json()["sections"]}
+        reference_files = [f["path"] for f in sections["30-references"]["files"]]
+        self.assertIn(created_path, reference_files)
+
+        # AI 写入卡片：自动归类到 30-references 并成功落盘
+        sid = self.new_session("文献沉淀会话")
+        action = {
+            "actionId": "act_ref_1",
+            "type": "create",
+            "folder": "30-references",
+            "path": "",
+            "title": "GB 38031 标准条款笔记",
+            "summary": "动力电池安全要求条款摘录",
+            "tags": ["标准", "GB 38031"],
+            "content": "引自 GB 38031-2020 第 5.2 条。",
+            "status": "pending",
+            "appliedPath": "",
+        }
+        mid = self.seed_action_message(sid, action)
+
+        resp = self.client.post(
+            f"/api/chats/{sid}/messages/{mid}/apply-action",
+            json={
+                "actionId": "act_ref_1",
+                "type": "create",
+                "folder": "30-references",
+                "title": "GB 38031 标准条款笔记",
+                "summary": "动力电池安全要求条款摘录",
+                "tags": ["标准", "GB 38031"],
+                "content": "引自 GB 38031-2020 第 5.2 条。",
+            },
+            headers=self.HDR,
+        )
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertTrue(data["ok"])
+        self.assertEqual(data["doc"]["path"], "30-references/GB 38031 标准条款笔记.md")
+        self.assertEqual(data["action"]["status"], "applied")
+        self.assertEqual(data["action"]["appliedPath"], data["doc"]["path"])
+
+        resp = self.client.get("/api/doc", params={"path": data["doc"]["path"]})
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn("GB 38031-2020", resp.json()["body"])
+        self.assertEqual(resp.json()["scope"], "internal")
 
     def test_search_fts_chinese_and_english(self) -> None:
         # 确保运行环境支持 SQLite FTS5（否则本用例的 FTS5 断言失去意义）

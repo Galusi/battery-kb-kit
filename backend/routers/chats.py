@@ -37,7 +37,7 @@ def _validate_internal_folder(folder: str) -> str:
     top = clean.split("/", 1)[0]
     if top not in INTERNAL_SECTIONS:
         raise PermissionError(
-            "安全拦截：目标目录必须位于 10-internal/、20-projects/ 或 99-inbox/。"
+            "安全拦截：目标目录必须位于 10-internal/、20-projects/、30-references/ 或 99-inbox/。"
         )
     return clean
 
@@ -54,7 +54,7 @@ def _validate_internal_path(raw_path: str) -> str:
     normalized = target.relative_to(KB.kb_dir).as_posix()
     if _is_public_rel(normalized) or not _is_internal_rel(normalized):
         raise PermissionError(
-            "安全拦截：目标路径必须位于 10-internal/、20-projects/ 或 99-inbox/。"
+            "安全拦截：目标路径必须位于 10-internal/、20-projects/、30-references/ 或 99-inbox/。"
         )
     return normalized
 

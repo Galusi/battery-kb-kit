@@ -12,6 +12,7 @@
        - `.env` / `.env.local`
        - `kb/10-internal/`
        - `kb/20-projects/`
+       - `kb/30-references/`
        - `kb/99-inbox/`
        - `kb/.history/`
        - `kb/.trash/`
@@ -62,6 +63,7 @@ ALLOWED_DIR_PREFIXES: Tuple[str, ...] = (
     "backend/",
     "frontend/",
     "static/",
+    "scripts/",
     "templates/",
     "kb/00-public/",
 )
@@ -74,6 +76,7 @@ PROTECTED_PREFIXES: Tuple[str, ...] = (
     "venv/",
     "kb/10-internal/",
     "kb/20-projects/",
+    "kb/30-references/",
     "kb/99-inbox/",
     "kb/.history/",
     "kb/.trash/",
@@ -363,7 +366,7 @@ def run_upgrade(
 
     print("\n受保护目录（100% 未触碰）：")
     print("  - .env")
-    print("  - kb/10-internal/  kb/20-projects/  kb/99-inbox/")
+    print("  - kb/10-internal/  kb/20-projects/  kb/30-references/  kb/99-inbox/")
     print("  - kb/.history/     kb/.trash/       kb/.chats/")
     print("  - frontend/node_modules/")
 

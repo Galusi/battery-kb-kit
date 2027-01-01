@@ -4,7 +4,7 @@
 1. mcp_server.py       -> OpenCode `type: "local"` (Stdio 传输，无需常驻 Web 服务)
 2. backend/routers/mcp -> OpenCode `type: "remote"` (Streamable HTTP 传输)
 
-安全铁律：所有写操作强制锁定在 10-internal / 20-projects / 99-inbox，代码层禁止改写 00-public。
+安全铁律：所有写操作强制锁定在 10-internal / 20-projects / 30-references / 99-inbox，代码层禁止改写 00-public。
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from kb_engine import KnowledgeBaseEngine
 
 SUPPORTED_VERSIONS = {"2025-06-18", "2025-03-26", "2024-11-05"}
-WRITABLE_ROOTS = ("10-internal/", "20-projects/", "99-inbox/")
+WRITABLE_ROOTS = ("10-internal/", "20-projects/", "30-references/", "99-inbox/")
 
 SERVER_INFO = {
     "name": "cell-kb-mcp",
@@ -86,14 +86,14 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
         "name": "kb_create_note",
         "description": (
             "在公司本地内部区新建一篇标准 Markdown 笔记（带 YAML frontmatter 并自动刷新 INDEX.md）。"
-            "仅允许写入 10-internal、20-projects 或 99-inbox，禁止写入 00-public。"
+            "仅允许写入 10-internal、20-projects、30-references 或 99-inbox，禁止写入 00-public。"
         ),
         "inputSchema": {
             "type": "object",
             "properties": {
                 "folder": {
                     "type": "string",
-                    "description": "目标内部目录（10-internal、20-projects 或 99-inbox，支持子目录如 20-projects/课题A）",
+                    "description": "目标内部目录（10-internal、20-projects、30-references 或 99-inbox，支持子目录如 20-projects/课题A）",
                 },
                 "title": {"type": "string", "description": "笔记标题（同时作为文件名）"},
                 "summary": {"type": "string", "description": "一句话摘要，供后续检索路由"},
@@ -115,7 +115,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
         "name": "kb_append_section",
         "description": (
             "向一篇已有的内部笔记末尾安全追加新章节或条目（只追加不覆盖，自动保留修改前历史快照）。"
-            "仅允许操作 10-internal/、20-projects/、99-inbox/ 下的笔记。"
+            "仅允许操作 10-internal/、20-projects/、30-references/、99-inbox/ 下的笔记。"
         ),
         "inputSchema": {
             "type": "object",
@@ -141,7 +141,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
         "name": "kb_edit_note",
         "description": (
             "对已有内部笔记执行精确局部替换（要求 old_text 在原文中唯一匹配，修改前自动保存历史快照）。"
-            "仅允许操作 10-internal/、20-projects/、99-inbox/ 下的笔记。"
+            "仅允许操作 10-internal/、20-projects/、30-references/、99-inbox/ 下的笔记。"
         ),
         "inputSchema": {
             "type": "object",
@@ -158,7 +158,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
         "name": "kb_rename_note",
         "description": (
             "安全重命名或移动一篇内部笔记，并自动重构所有内部笔记中指向该文档的 [[双链]]。"
-            "仅允许操作 10-internal/、20-projects/、99-inbox/，禁止操作 00-public/。"
+            "仅允许操作 10-internal/、20-projects/、30-references/、99-inbox/，禁止操作 00-public/。"
         ),
         "inputSchema": {
             "type": "object",
@@ -169,7 +169,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
                 },
                 "new_folder": {
                     "type": "string",
-                    "description": "目标内部目录（10-internal、20-projects 或 99-inbox，支持子目录如 20-projects/课题A）",
+                    "description": "目标内部目录（10-internal、20-projects、30-references 或 99-inbox，支持子目录如 20-projects/课题A）",
                 },
                 "new_title": {
                     "type": "string",
@@ -203,7 +203,7 @@ def _ensure_writable(rel_path: str) -> None:
     if not clean.startswith(WRITABLE_ROOTS):
         raise PermissionError(
             f"安全红线拦截：MCP 禁止写入公开区或越界路径 ({clean})，"
-            "仅允许写入 10-internal/、20-projects/、99-inbox/。"
+            "仅允许写入 10-internal/、20-projects/、30-references/、99-inbox/。"
         )
 
 
@@ -379,7 +379,7 @@ def handle_mcp_message(
                 "serverInfo": SERVER_INFO,
                 "instructions": (
                     "CELL·KB v2 电芯研发知识库 MCP：优先调用 kb_get_index 或 kb_search 定位文档再 kb_read_doc；"
-                    "沉淀内部业务结论或踩坑口径时，请写入 10-internal / 20-projects / 99-inbox（优先用 kb_append_section 增量追加，支持 kb_rename_note 自动重构双链与 kb_list_history 查看快照）。"
+                    "沉淀内部业务结论或踩坑口径时，请写入 10-internal / 20-projects / 30-references / 99-inbox（优先用 kb_append_section 增量追加，支持 kb_rename_note 自动重构双链与 kb_list_history 查看快照）。"
                 ),
             }
         )

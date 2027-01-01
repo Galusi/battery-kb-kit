@@ -41,12 +41,14 @@ interface KbActionCardProps {
 const FOLDER_OPTIONS = [
   { label: '10-internal（内部业务沉淀）', value: '10-internal' },
   { label: '20-projects（课题与流程专题）', value: '20-projects' },
+  { label: '30-references（书籍文献与标准库）', value: '30-references' },
   { label: '99-inbox（收件箱 / 碎片）', value: '99-inbox' },
 ];
 
 const FOLDER_SHORT_LABEL: Record<string, string> = {
   '10-internal': '内部业务沉淀',
   '20-projects': '课题与流程专题',
+  '30-references': '书籍文献与标准库',
   '99-inbox': '收件箱',
 };
 

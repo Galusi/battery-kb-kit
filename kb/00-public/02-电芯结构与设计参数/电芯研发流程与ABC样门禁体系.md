@@ -13,6 +13,11 @@ summary: "梳理车规级动力电芯从需求输入、材料与参数设计、A
 
 ---
 
+> [!note] 门禁数值的规范锚点
+> - 研发周期 12–24 个月、A/B/C 样“百~千 / 千~万 / 万颗以上”及循环 1500 圈等为行业经验量级；IATF 16949:2016 与 AIAG APQP 第 3 版（2024）规定的是阶段门禁、原型样件与产品批准流程（如 IATF 16949 8.3.4.3 原型样件、8.3.4.4 产品批准过程、8.5.1.1 控制计划），并未规定固定批量数字，样本量需由客户特殊要求、可靠性置信度与成本反推。
+> - “CPK ≥1.33/1.67”是汽车行业常用的过程能力判据（量产稳态 Cpk ≥1.33、初始过程能力/PPAP 阶段常要求 Ppk ≥1.67，具体以顾客特殊要求与 AIAG SPC/PPAP 为准），不是电化学常数。
+> - 公开参数集的实验表征工作流（如 `Chen2020` 用拆解、扣电、EIS、GITT 等建立多尺度参数）可作为“方案设计/参数表 v0”阶段的参考；参数锚点见 [[同行评审公开电芯物理参数基准集-PyBaMM实测库]]。
+
 ## 1. 全生命周期研发流程图
 
 ```mermaid
@@ -38,6 +43,9 @@ flowchart LR
 
 ---
 
+> [!note] 制造与验证的工业口径参考（CC BY 4.0）
+> - life908 04 汇总的公开产线口径（源自设备商案例与行业资料，非统一标准）：注液保液量精度约 ±0.5 g、化成控温约 25±1.5°C、老化静置 7–15 天测 OCV 压降算 K 值、分容后 ACR/绝缘耐压测试等；这些指标可支撑 A/B/C 样门禁表中的过程能力与 PPAP 审核项，但需按本厂设备与客户要求冻结（Wen Xu (徐汶), life908/china-manufacturing-knowledge-base,《04-材料工艺与成本》）。
+
 ## 3. 为什么「并行开发 + AI 数字化底座」在前期最值钱？
 
 1. **周期倒逼**：等 B/C 样全套实测数据（如循环 1500 圈耗时半年以上）全部出齐再给 BMS 团队，整车开发必然延期。因此在 **立项 ~ A 样阶段** 就必须通过**历史参考电芯检索 + 性能预测模型 + 部分实测数据外推**，先给出高置信度的 [[BMS核心交互参数体系全解|BMS 参数表]]。
@@ -50,6 +58,26 @@ flowchart LR
 - 设计参数怎么算见 [[电芯核心设计参数字典]]
 - A/B/C 样对应的测试项目见 [[动力电池公开测试标准与核心实验方法]]
 - 并行交付给 BMS 的详细清单见 [[BMS核心交互参数体系全解]]
+
+---
+
+## 权威教材、标准与开源文献出处
+
+### 经典教材与章节
+- John S. Newman & Nitash P. Balsara, *Electrochemical Systems* (4th Ed., Wiley, 2021), Ch. 22 “Porous Electrodes”（22.4 电池仿真）。
+- Thomas F. Fuller & John N. Harb, *Electrochemical Engineering* (Wiley, 2018), Ch. 7 “Battery Fundamentals”、Ch. 10 “Systems Analysis”。
+- Gregory L. Plett, *Battery Management Systems, Volume I: Battery Modeling* (Artech House, 2015), Ch. 2–4（等效电路、微观/连续介质模型，支撑 BMS 参数表随样件迭代）。
+
+### 标准与质量管理体系
+- IATF 16949:2016《汽车质量管理体系标准》（含 SI），重点条款：8.3.2.1 设计开发策划、8.3.3.1/8.3.3.2 设计输入、8.3.4.3 原型样件方案（Prototype Programme）、8.3.4.4 产品批准过程、8.5.1.1 控制计划、8.5.6.1 更改控制。
+- AIAG *Advanced Product Quality Planning (APQP)* 第 3 版（2024）：五阶段门禁与风险缓释/变更管理，控制计划已独立成册；AIAG *Production Part Approval Process (PPAP)* 第 4 版（2006）；AIAG & VDA *FMEA Handbook*（2019）；AIAG *Statistical Process Control (SPC)* 第 2 版（2005）。
+- GB 38031-2025《电动汽车用动力蓄电池安全要求》（B/C 样安全与热蔓延验证的强制标准基线）。
+
+### 同行评审论文与开源参数基准
+- C.-H. Chen et al., “Development of Experimental Techniques for Parameterization of Multi-scale Lithium-ion Battery Models,” *J. Electrochem. Soc.* 167(8), 080534 (2020)（从拆解到多尺度参数的实验表征流程）。
+- E. Prada et al., “A Simplified Electrochemical and Thermal Aging Model of LiFePO4-Graphite Li-Ion Batteries: Power and Capacity Fade Simulations,” *J. Electrochem. Soc.* 160(4), A616 (2013).
+- PyBaMM 参数与实验基准见 [[同行评审公开电芯物理参数基准集-PyBaMM实测库]]；经典教材章节与文献导读见 [[电化学经典教材与权威文献导读索引]]；电芯设计与 BOM 工程参考见 BatteryDesign.net（https://www.batterydesign.net/）。
+- 工业工艺口径参考：Wen Xu (徐汶), *life908/china-manufacturing-knowledge-base*（CC BY 4.0），《04-材料工艺与成本》。
 
 ---
 

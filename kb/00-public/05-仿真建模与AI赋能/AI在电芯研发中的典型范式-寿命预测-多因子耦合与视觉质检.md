@@ -16,7 +16,7 @@ summary: "面向电芯数智化工程师的三大 AI 实战范式：早期循环
 ## 1. 范式一：早期循环寿命与 SOH/RUL 预测
 
 ### 1.1 为什么“物理领域特征 + 轻量模型”常吊打纯端到端黑盒？
-以经典 MIT-Stanford 124 颗快充电芯数据集（Severson et al., *Nature Energy*）为例：前 100 圈所有电芯的容量保持率几乎都在 99% 以上，直接拿前 100 圈容量做时间序列外推几乎失效。
+以经典 MIT-Stanford 124 颗快充电芯数据集（Severson et al., *Nature Energy* 2019, 4(5):383–391, DOI: 10.1038/s41560-019-0356-8）为例：前 100 圈所有电芯的容量保持率几乎都在 99% 以上，直接拿前 100 圈容量做时间序列外推几乎失效。
 真正预测力最强的核心特征是 **放电电压-容量曲线的早期微小形变**：
 
 $$\Delta Q_{100-10}(V) = Q_{100}(V) - Q_{10}(V)$$
@@ -54,6 +54,7 @@ flowchart LR
 4. **贝叶斯优化（Bayesian Optimization）与多目标 Pareto 寻优**：
    - 电芯打样实验极其昂贵（单次试制数周+数十万成本），非常适合 **高斯过程（GP）代理模型 + 采集函数（EI / UCB / EHVI 多目标超体积提升）**；
    - 在设计空间同时输出预测均值 $\mu$ 与不确定度 $\pm 2\sigma$，明确告诉研发工程师：“这个区域模型有把握，那个空白区不确定度高、值得打一组 A 样探索”。
+   - 闭环优化标杆见 Attia et al. (*Nature* 2020, 578:397–402, DOI: 10.1038/s41586-020-1994-5)：结合早期寿命预测与贝叶斯优化，在 224 种快充方案中仅用 16 天找到最优 10 分钟快充协议（详见 [[开源电池工具与数据集全景-PyBaMM与寿命数据集]]）。
 
 ---
 
@@ -75,6 +76,11 @@ flowchart LR
 5. **打通「设计 → 制造缺陷 → 电性能」全链路**：
    - 把量化后的缺陷特征（按卷号/极片位置精确映射到对应电芯条码）与该电芯的 [[电芯核心设计参数字典|设计参数]] 拼接，一起回归预测后段的 **[[化成老化分容与K值筛选机理|K 值]]、分容容量与循环衰减率**，最终反推出不同设计裕度下可容忍的缺陷面积放行红线。
 
+### 3.3 公开数据基准与产业 AI 案例
+- **公开视觉基准**：CoatingVision 数据集（Sampath et al., *Scientific Data* 13, 1333, 2026, DOI: 10.1038/s41597-025-06419-1）提供 `2200+` 张狭缝挤压涂布缺陷图像；Schoo et al. (*Batteries* 2023, 9(2):111, DOI: 10.3390/batteries9020111) 讨论涂布缺陷分类与在线检测追溯；《激光与光电子学进展》2022, 59(18):1810006 报道幅宽 `661 mm` 明暗场扫描方案、检出率 `94.44%`。
+- **公开寿命/建模基准**：Microsoft `BatteryML`（Zhang et al., ICLR 2024, arXiv:2310.14714）统一封装多个公开电池寿命数据集与机器学习基线；`pauljgasper/awesome-battery-data` 维护电池老化/循环数据集索引。
+- **产业案例（均需标注“企业自报/论文实测”属性，不可直接当作独立验证值）**：华为数字能源端-云-AI BMS 报告提前 `24 h` 热失控预警、查全率 `90%`、误报率约 `0.1%/月`（央媒报道企业数据）；先导智能 `LEADACE` 注液闭环良率 `99.98%`、单机日减 NG `47 颗`（企业自报）；凌云光极片毛刺 AI 全检 `150 m/min`、`2 μm`（企业自报）；孚能科技×密歇根大学 2026 年 *Nature* Discovery Learning 报告 `7.2% MAPE`、验证周期由 `1,333 天` 缩至 `33 天`（企业公告/论文）。以上均见 life908 `11-AI落地场景地图.md` 与 `来源清单-技术.md`（CC BY 4.0）。
+
 ---
 
 ## 4. 关联知识
@@ -82,6 +88,40 @@ flowchart LR
 - 物理先验与耦合关系见 [[设计参数与性能耦合权衡矩阵]]
 - 极片缺陷分类与 CCD 光学特征见 [[极片与装配缺陷图谱及性能传导链]]
 - 公开基准数据集与 PyBaMM 工具见 [[开源电池工具与数据集全景-PyBaMM与寿命数据集]]
+
+---
+
+## 权威教材、标准与开源文献出处
+
+### 教材与专著章节
+- Hastie, Tibshirani & Friedman, *The Elements of Statistical Learning*, 2nd ed., Springer, 2009：Ch. 7 “Model Assessment and Selection”、Ch. 10 “Boosting and Additive Trees”、Ch. 15 “Random Forests”（交叉验证、GBDT 与树模型可解释性基础）。
+- Plett, *Battery Management Systems, Vol. I: Battery Modeling*, Artech House, 2015：Ch. 2 “Equivalent-Circuit Models”、Ch. 3 “Microscale Cell Models”、Ch. 4 “Continuum-Scale Cell Models”、Ch. 7 “Thermal Modeling”。
+- Plett, *Battery Management Systems, Vol. II: Equivalent-Circuit Methods*, Artech House, 2015：Ch. 3 “Battery-State Estimation”、Ch. 4 “Battery Health Estimation”、Ch. 6 “Voltage-Based Power-Limit Estimation”。
+- Newman & Thomas-Alyea, *Electrochemical Systems*, 3rd ed., Wiley, 2004：Ch. 22 “Porous Electrodes”；Bard & Faulkner, *Electrochemical Methods*, 2nd ed., Wiley, 2001：Ch. 3 “Kinetics of Electrode Reactions”、Ch. 4 “Mass Transfer by Migration and Diffusion”。
+
+### 标准与法规
+- **GB/T 34131-2023**《电力储能用电池管理系统》（2023-03-17 发布，2023-10-01 实施）：SOC/SOH 误差与数据接口，是 AI 预测结果进入 BMS 的边界。
+- **GB/T 36276-2023**《电力储能用锂离子电池》（2023-12-28 发布，2024-07-01 实施）与 **GB 44240-2024**《电能存储系统用锂蓄电池和电池组 安全要求》（2024-07-24 发布，2025-08-01 实施）：性能/安全测试数据来源与验证底线。
+- **GB 38031-2020 / GB 38031-2025**《电动汽车用动力蓄电池安全要求》（GB 38031-2025 于 2026-07-01 实施）。
+- **IEC 62660-1:2018**（性能）、**IEC 62660-2:2018**（可靠性与滥用）、**IEC 62660-3:2022**（安全）。
+- **UL 9540A Ed.6**（ANSI/CAN/UL 9540A:2025）：储能系统热失控火蔓延测试。
+- **EU 2023/1542**：Art. 14/Annex VII BMS SOH 数据开放与 Art. 13/77 数字电池护照（2027-02-18）为寿命预测/SOH 模型提供合规数据接口。
+
+### 同行评审论文、数据集与开源基准
+- Severson et al. (2019), “Data-driven prediction of battery cycle life before capacity degradation”, *Nature Energy* 4(5), 383–391, DOI: 10.1038/s41560-019-0356-8.
+- Attia et al. (2020), “Closed-loop optimization of fast-charging protocols for batteries with machine learning”, *Nature* 578, 397–402, DOI: 10.1038/s41586-020-1994-5.
+- Zhang, Gui, Zheng, Lu, Li & Bian (2024), “BatteryML: An Open-source Platform for Machine Learning on Battery Degradation”, ICLR 2024, arXiv:2310.14714, DOI: 10.48550/arXiv.2310.14714；GitHub: https://github.com/microsoft/BatteryML
+- `pauljgasper/awesome-battery-data`：公开电池老化/循环数据集索引，GitHub: https://github.com/pauljgasper/awesome-battery-data
+- Sampath, Lee, Miller, Paulson, Zhang & Ward (2026), “A Defect Dataset for Electrode Coating Manufacturing”（CoatingVision）, *Scientific Data* 13, 1333, DOI: 10.1038/s41597-025-06419-1.
+- Schoo, Moschner, Hülsmann & Kwade (2023), “Coating Defects of Lithium-Ion Battery Electrodes and Their Inline Detection and Tracking”, *Batteries* 9(2), 111, DOI: 10.3390/batteries9020111.
+- 《锂电池极片涂布缺陷明暗场扫描成像检测技术》，《激光与光电子学进展》2022, 59(18):1810006，PDF: https://www.researching.cn/ArticlePdf/m00002/2022/59/18/1810006.pdf
+- 产业案例（企业自报/论文实测）：华为、先导智能、凌云光、孚能科技案例见 life908 `11-AI落地场景地图.md` 与 `来源清单-技术.md` BT37/BT39/BT40/BT41/BT42。
+
+### 来源许可与知识库互链
+- 本页含 life908 核验条目的部分按 **CC BY 4.0** 署名：**Wen Xu (徐汶), life908/china-manufacturing-knowledge-base**（https://creativecommons.org/licenses/by/4.0/legalcode）。
+- 教材与文献总导读：[[电化学经典教材与权威文献导读索引]]
+- 公开物性参数基准：[[同行评审公开电芯物理参数基准集-PyBaMM实测库]]
+- 安全强标与法规全景：[[全球锂电安全强标-认证法规与数字电池护照全景]]
 
 ---
 

@@ -9,6 +9,9 @@ kb/10-internal/*
 kb/20-projects/*
 !kb/20-projects/.gitkeep
 
+kb/30-references/*
+!kb/30-references/.gitkeep
+
 kb/99-inbox/*
 !kb/99-inbox/.gitkeep
 

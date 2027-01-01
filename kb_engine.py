@@ -29,13 +29,15 @@ SECTION_META = {
     "00-public": {"label": "通用电芯原理", "scope": "public", "order": 1},
     "10-internal": {"label": "内部业务沉淀", "scope": "internal", "order": 2},
     "20-projects": {"label": "课题与流程专题", "scope": "internal", "order": 3},
-    "99-inbox": {"label": "收件箱 / 碎片", "scope": "internal", "order": 4},
+    "30-references": {"label": "书籍文献与标准库", "scope": "internal", "order": 4},
+    "99-inbox": {"label": "收件箱 / 碎片", "scope": "internal", "order": 5},
 }
 
 TOP_CATEGORY_MAP = {
     "00-public": "公开总览",
     "10-internal": "内部业务沉淀",
     "20-projects": "课题与流程专题",
+    "30-references": "书籍文献库",
     "99-inbox": "收件箱",
 }
 
@@ -52,7 +54,7 @@ _QUOTE_PREFIX_RE = re.compile(r"^\s*>\s?", re.MULTILINE)
 _LIST_PREFIX_RE = re.compile(r"^\s*[-*+]\s+", re.MULTILINE)
 _NUM_PREFIX_RE = re.compile(r"^\d+[-_.\s]+")
 
-INTERNAL_SECTIONS = frozenset({"10-internal", "20-projects", "99-inbox"})
+INTERNAL_SECTIONS = frozenset({"10-internal", "20-projects", "30-references", "99-inbox"})
 ALLOWED_ASSET_EXTS = frozenset({".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg"})
 MAX_ASSET_BYTES = 10 * 1024 * 1024
 MAX_HISTORY_SNAPSHOTS = 20
@@ -340,7 +342,7 @@ class KnowledgeBaseEngine:
 
     def bootstrap_internal_templates(self) -> None:
         """首次启动时，把受控模板复制到被 gitignore 保护的内部目录，确保开箱即用且永不误传."""
-        for folder in ("00-public", "10-internal", "20-projects", "99-inbox"):
+        for folder in ("00-public", "10-internal", "20-projects", "30-references", "99-inbox"):
             (self.kb_dir / folder).mkdir(parents=True, exist_ok=True)
 
         tpl_root = self.kb_dir.parent / "templates"
@@ -373,6 +375,10 @@ class KnowledgeBaseEngine:
                 self.kb_dir / "20-projects" / "极片缺陷视觉检测课题.md",
             ),
             (
+                tpl_root / "书籍与文献精读索引-模板.md",
+                self.kb_dir / "30-references" / "00-书籍与文献库导引.md",
+            ),
+            (
                 tpl_root / "收件箱使用说明-模板.md",
                 self.kb_dir / "99-inbox" / "README-收件箱说明.md",
             ),
@@ -381,6 +387,7 @@ class KnowledgeBaseEngine:
         # 仅在对应内部目录尚无任何 .md 笔记时初始化，避免覆盖或复活用户删除的文件
         internal_empty = not any(self.kb_dir.joinpath("10-internal").glob("*.md"))
         projects_empty = not any(self.kb_dir.joinpath("20-projects").glob("*.md"))
+        references_empty = not any(self.kb_dir.joinpath("30-references").glob("*.md"))
         inbox_empty = not any(self.kb_dir.joinpath("99-inbox").glob("*.md"))
 
         for src, dst in mapping:
@@ -390,6 +397,7 @@ class KnowledgeBaseEngine:
             if (
                 (parent_name == "10-internal" and internal_empty)
                 or (parent_name == "20-projects" and projects_empty)
+                or (parent_name == "30-references" and references_empty)
                 or (parent_name == "99-inbox" and inbox_empty)
             ):
                 shutil.copy2(src, dst)
@@ -953,7 +961,7 @@ class KnowledgeBaseEngine:
             old_rel = old_target.relative_to(self.kb_dir).as_posix()
             if _is_public_rel(old_rel) or not _is_internal_rel(old_rel):
                 raise PermissionError(
-                    "仅允许重命名或移动内部笔记（10-internal / 20-projects / 99-inbox），公开区只读保护。"
+                    "仅允许重命名或移动内部笔记（10-internal / 20-projects / 30-references / 99-inbox），公开区只读保护。"
                 )
             if not old_target.is_file():
                 raise FileNotFoundError(f"未找到文档：{old_rel}")
@@ -963,7 +971,7 @@ class KnowledgeBaseEngine:
                 clean_folder = old_rel.rsplit("/", 1)[0]
             if _is_public_rel(clean_folder) or not _is_internal_rel(f"{clean_folder}/x.md"):
                 raise PermissionError(
-                    "目标目录仅允许位于 10-internal / 20-projects / 99-inbox，禁止移入公开区。"
+                    "目标目录仅允许位于 10-internal / 20-projects / 30-references / 99-inbox，禁止移入公开区。"
                 )
 
             clean_title = new_title.strip()
@@ -1036,7 +1044,7 @@ class KnowledgeBaseEngine:
             normalized_rel = target.relative_to(self.kb_dir).as_posix()
             if _is_public_rel(normalized_rel) or not _is_internal_rel(normalized_rel):
                 raise PermissionError(
-                    "仅允许删除内部笔记（10-internal / 20-projects / 99-inbox），公开区只读保护。"
+                    "仅允许删除内部笔记（10-internal / 20-projects / 30-references / 99-inbox），公开区只读保护。"
                 )
             if not target.is_file():
                 raise FileNotFoundError(f"未找到文档：{normalized_rel}")

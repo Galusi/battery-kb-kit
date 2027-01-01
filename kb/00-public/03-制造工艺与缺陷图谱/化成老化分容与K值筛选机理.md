@@ -57,6 +57,9 @@ $$K = \frac{\text{OCV}_1 - \text{OCV}_2}{t_2 - t_1} \quad (\text{常用单位：
 - **为什么要选合适的 SOC 做 K 值测量？**
   - 对于 **LFP 电芯**，中间段（20%~85% SOC）电压平台极平（$\frac{d\text{OCV}}{d\text{SOC}} \approx 0$），微短路漏掉很多电量但电压几乎不变，测 K 值极不灵敏！因此 LFP 常选择在**平台斜坡拐点区**（如高 SOC 末端或低 SOC 拐点）测 K 值以提高压降放大倍数。
 
+> [!note] 标准与工程口径校准
+> K 值筛选的静置天数、SOC 取点与 $\mu+3\sigma$ 阈值属于**企业内控/客户规范参数**，国内外公开标准并未规定统一的 mV/day 门槛。公开标准从两个方向形成外部约束：**GB/T 36276-2023**《电力储能用锂离子电池》以贮存自放电、容量恢复、循环寿命与绝热温升等试验考核出厂性能；**GB 44240-2024**《电能存储系统用锂蓄电池和电池组 安全要求》以浅刺、过充、热失控与热扩散等滥用试验守住安全底线，因此 K 值筛选只能作为内部加严手段，不能替代型式试验。化成/老化设备侧常见产业基准包括水热一体温控 `25±1.5 ℃`、放电能量回收率 `>85%`、洁净房节能约 `90%`（先导智能方案，企业自报，见 life908 `来源清单-技术.md` BT40）。
+
 ---
 
 ## 4. 分容（Grading）与一致性分档（Sorting）
@@ -82,6 +85,38 @@ $$K = \frac{\text{OCV}_1 - \text{OCV}_2}{t_2 - t_1} \quad (\text{常用单位：
 - SEI 化学组成与双层结构见 [[电解液-隔膜与SEI界面膜机理]]
 - 前道各工序缺陷细节见 [[极片与装配缺陷图谱及性能传导链]]
 - 出厂后进入整车/实验室的考核见 [[动力电池公开测试标准与核心实验方法]]
+
+---
+
+## 权威教材、标准与开源文献出处
+
+### 教材与专著章节
+- Newman & Thomas-Alyea, *Electrochemical Systems*, 3rd ed., Wiley, 2004：Ch. 22 “Porous Electrodes”（多孔电极宏观反应-扩散耦合与电流分布，是化成与析锂建模的理论基础）。
+- Bard & Faulkner, *Electrochemical Methods: Fundamentals and Applications*, 2nd ed., Wiley, 2001：Ch. 3 “Kinetics of Electrode Reactions”、Ch. 4 “Mass Transfer by Migration and Diffusion”（Butler–Volmer 动力学与浓差极化）。
+- Plett, *Battery Management Systems, Vol. I: Battery Modeling*, Artech House, 2015：Ch. 3 “Microscale Cell Models”、Ch. 4 “Continuum-Scale Cell Models”（固相扩散、SEI 与析锂模型背景）。
+- Linden's Handbook of Batteries, 5th ed., McGraw-Hill, 2019：Ch. 17A “Lithium-Ion Batteries”（Section A，Grant M. Ehrlich）。
+
+### 标准与法规
+- **GB 44240-2024**《电能存储系统用锂蓄电池和电池组 安全要求》（2024-07-24 发布，2025-08-01 实施）：浅刺、过充、热失控与热扩散等安全底线。
+- **GB/T 36276-2023**《电力储能用锂离子电池》（2023-12-28 发布，2024-07-01 实施）：贮存自放电、容量恢复、循环寿命与绝热温升试验。
+- **GB/T 34131-2023**《电力储能用电池管理系统》（2023-03-17 发布，2023-10-01 实施）：SOC/SOH 误差限值、采样精度与故障录波；K 值/OCV 分档数据是 BMS 参数交付的上游输入。
+- **GB 38031-2020**《电动汽车用动力蓄电池安全要求》（及 2025 修订版 **GB 38031-2025**，2026-07-01 实施）：动力电池安全要求。
+- **IEC 62660-1:2018**（性能）、**IEC 62660-2:2018**（可靠性与滥用）、**IEC 62660-3:2022**（安全）：国际动力电芯测试基准。
+- **UL 9540A Ed.6**（ANSI/CAN/UL 9540A:2025）与 **EU 2023/1542**：分别对应储能系统热失控火蔓延测试与欧盟电池法规安全/SOH 数据义务。
+
+### 同行评审论文与公开基准
+- Wood, Li & Daniel (2015), “Prospects for reducing the processing cost of lithium ion batteries”, *J. Power Sources* 275, 234–242, DOI: 10.1016/j.jpowsour.2014.11.019.
+- Kwade et al. (2018), “Current status and challenges for automotive battery production technologies”, *Nature Energy* 3(4), 290–300, DOI: 10.1038/s41560-018-0130-3.
+- Li et al. (2022), “From Materials to Cell: State-of-the-Art and Prospective Technologies for Lithium-Ion Battery Electrode Processing”, *Chem. Rev.* 122(1), 903–956, DOI: 10.1021/acs.chemrev.1c00565.
+- Schoo et al. (2023), “Coating Defects of Lithium-Ion Battery Electrodes and Their Inline Detection and Tracking”, *Batteries* 9(2), 111, DOI: 10.3390/batteries9020111.
+- Peled (1979), “The Electrochemical Behavior of Alkali and Alkaline Earth Metals in Nonaqueous Battery Systems—The Solid Electrolyte Interphase Model”, *J. Electrochem. Soc.* 126(12), 2047–2051, DOI: 10.1149/1.2128859.
+- 产业基准：先导智能水热一体化成/分容方案（`25±1.5 ℃`、放电回收 `>85%`，企业自报），来源见 life908 `来源清单-技术.md` BT40。
+
+### 来源许可与知识库互链
+- 本页含 life908 核验条目的部分按 **CC BY 4.0** 署名：**Wen Xu (徐汶), life908/china-manufacturing-knowledge-base**（https://creativecommons.org/licenses/by/4.0/legalcode）。
+- 教材与文献总导读：[[电化学经典教材与权威文献导读索引]]
+- 公开物性参数基准：[[同行评审公开电芯物理参数基准集-PyBaMM实测库]]
+- 安全强标与法规全景：[[全球锂电安全强标-认证法规与数字电池护照全景]]
 
 ---
 

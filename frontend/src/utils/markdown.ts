@@ -128,6 +128,7 @@ export function extractCategoryFromPath(relPath: string): string {
     '00-public': '公开总览',
     '10-internal': '内部业务沉淀',
     '20-projects': '课题与流程专题',
+    '30-references': '书籍文献',
     '99-inbox': '收件箱',
   };
   return topMap[parts[0]] || parts[0] || '知识库';
