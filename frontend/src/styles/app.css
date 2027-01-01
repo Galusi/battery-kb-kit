@@ -428,7 +428,16 @@ body,
   flex: 1;
   min-height: 0;
   position: relative;
-  overflow-y: auto;
+  /* 外层只做定界，唯一的滚动容器是 StickToBottom.Content 自带的内层滚动 div，
+     避免双层滚动条导致内容被滚出可视区后只剩空白 */
+  overflow: hidden;
+}
+
+.kb-chat-scroll-outer > div:first-child {
+  position: absolute;
+  inset: 0;
+  height: auto !important;
+  overscroll-behavior: contain;
 }
 
 .kb-chat-scroll-inner {
