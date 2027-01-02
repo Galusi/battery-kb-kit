@@ -40,7 +40,7 @@ def api_health() -> Dict[str, Any]:
     cfg = load_config()
     return {
         "ok": True,
-        "version": "2.0.0",
+        "version": "2.4.0",
         "docs": len(KB.docs),
         "llmConfigured": cfg.llm_configured,
         "llmModel": cfg.llm_model,
@@ -92,6 +92,17 @@ def api_search(
     KB.refresh()
     safe_limit = max(1, min(limit, 50))
     return {"results": KB.search(q, limit=safe_limit, scope=scope)}
+
+
+@router.get("/anchors")
+def api_anchors(
+    q: str = Query(""),
+    exclude: str = Query(""),
+    limit: int = Query(10),
+) -> Dict[str, Any]:
+    KB.refresh()
+    safe_limit = max(1, min(limit, 20))
+    return {"anchors": KB.find_anchor_candidates(q, limit=safe_limit, exclude_path=exclude)}
 
 
 @router.get("/graph")

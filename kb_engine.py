@@ -25,6 +25,69 @@ CODE_OR_WIKILINK_RE = re.compile(
     r"(```[\s\S]*?```|`[^`\n]+`|\[\[([^\]|#]+)((?:#[^\]|]+)?(?:\|[^\]]+)?)\]\])"
 )
 
+RELATION_TYPES = (
+    "印证",
+    "补充拓展",
+    "修正/反例",
+    "工程落地",
+    "对比",
+    "引用参数",
+    "关联",
+)
+
+_RELATION_SYNONYMS = {
+    "印证": "印证",
+    "证据": "印证",
+    "佐证": "印证",
+    "验证": "印证",
+    "补充拓展": "补充拓展",
+    "补充": "补充拓展",
+    "拓展": "补充拓展",
+    "延伸": "补充拓展",
+    "扩展": "补充拓展",
+    "补充/拓展": "补充拓展",
+    "补充扩展": "补充拓展",
+    "修正/反例": "修正/反例",
+    "修正反例": "修正/反例",
+    "修正": "修正/反例",
+    "反例": "修正/反例",
+    "质疑": "修正/反例",
+    "否定": "修正/反例",
+    "工程落地": "工程落地",
+    "落地": "工程落地",
+    "实测": "工程落地",
+    "实践": "工程落地",
+    "工程实践": "工程落地",
+    "对比": "对比",
+    "比较": "对比",
+    "对照": "对比",
+    "引用参数": "引用参数",
+    "参数": "引用参数",
+    "引用": "引用参数",
+    "参考参数": "引用参数",
+    "关联": "关联",
+    "相关": "关联",
+    "参考": "关联",
+}
+
+_INLINE_CODE_STRIP_RE = re.compile(r"`+[^`\n]*`+")
+_FENCE_OPEN_RE = re.compile(r"^(`{3,}|~{3,})")
+_STRUCTURED_LINK_RE = re.compile(
+    r"(?:\*\*)?\s*[\[【［]\s*(?P<relation>[^\]】］\n]{1,24}?)\s*[\]】］]"
+    r"\s*(?:\*\*)?\s*[：:]?\s*(?P<link>\[\[[^\]\n]+\]\])"
+)
+_TRAILING_PAGE_RE = re.compile(
+    r"^\s*(?:\*\*)?\s*(?:[：:\-—–]\s*)?(?:[（(]\s*)?"
+    r"(?:[pP]\s*\.?\s*(\d+)(?:\s*[-–—~]\s*[pP]?\s*\.?\s*(\d+))?|第\s*(\d+)\s*页)"
+    r"\s*(?:[）)])?\s*(?:\*\*)?"
+)
+_NOTE_PREFIX_RE = re.compile(r"^[\s：:\-—–、,，;；]+")
+_PAGE_SECTION_RE = re.compile(
+    r"^[pP]\s*\.?\s*(\d+)(?:\s*[-–—~]\s*[pP]?\s*\.?\s*(\d+))?$"
+)
+_PAGE_MARKER_LINE_RE = re.compile(r"(?m)^>\s*\*\*\[p\.\s*(\d+)\]\*\*")
+_PAGE_REF_ANY_RE = re.compile(r"\[p\.\s*(\d+)\]")
+
 SECTION_META = {
     "00-public": {"label": "通用电芯原理", "scope": "public", "order": 1},
     "10-internal": {"label": "内部业务沉淀", "scope": "internal", "order": 2},
@@ -126,10 +189,184 @@ def _split_yaml_inline_list(inner: str) -> List[str]:
     return items
 
 
+@dataclass
+class TypedLink:
+    target: str
+    section: str = ""
+    alias: str = ""
+    relation: str = "关联"
+    page_ref: str = ""
+    note: str = ""
+
+
+def _normalize_relation(raw: str) -> str:
+    """将关系标签及其常见同义词归一化为 7 个标准关系标签之一."""
+    s = str(raw or "").strip()
+    s = re.sub(r"^[\s*_`]+|[\s*_`]+$", "", s)
+    s = s.strip("[]【】［］()（）")
+    s = s.replace("／", "/").replace("\\", "/")
+    s = re.sub(r"\s*/\s*", "/", s)
+    s = re.sub(r"\s+", "", s)
+    if s in RELATION_TYPES:
+        return s
+    return _RELATION_SYNONYMS.get(s, "关联")
+
+
+def _normalize_page_ref_from_section(section: str) -> str:
+    m = _PAGE_SECTION_RE.match(str(section or "").strip())
+    if not m:
+        return ""
+    if m.group(2):
+        return f"p.{m.group(1)}-p.{m.group(2)}"
+    return f"p.{m.group(1)}"
+
+
+def _clean_note_snippet(text: str, limit: int = 120) -> str:
+    """清洗 Markdown 噪音并截断为简洁说明，用于 TypedLink.note 与行内摘要."""
+    s = str(text or "")
+    s = WIKILINK_RE.sub(
+        lambda m: (m.group(3) or m.group(1) or "").strip(),
+        s,
+    )
+    s = _MD_IMAGE_RE.sub(" ", s)
+    s = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", s)
+    s = _HTML_TAG_RE.sub(" ", s)
+    s = re.sub(r"^\s*>\s?", "", s)
+    s = re.sub(r"^\s*#{1,6}\s+", "", s)
+    s = re.sub(r"^\s*(?:[-*+]\s+|\d+[.)、]\s*)", "", s)
+    s = s.replace("**", "").replace("__", "").replace("~~", "")
+    s = s.replace("`", "").replace("*", "")
+    s = re.sub(r"\s+", " ", s).strip()
+    s = s.strip("：:;；,，。. ")
+    if len(s) > limit:
+        s = s[:limit].rstrip()
+    return s
+
+
+def _iter_visible_lines(body: str) -> List[str]:
+    """按行遍历正文，跳过 ``` / ~~~ 围栏代码块并移除行内代码."""
+    out: List[str] = []
+    fence_char = ""
+    fence_len = 0
+    normalized = str(body or "").replace("\r\n", "\n").replace("\r", "\n")
+    for raw_line in normalized.split("\n"):
+        stripped = raw_line.lstrip()
+        fence_match = _FENCE_OPEN_RE.match(stripped)
+        if fence_char:
+            if (
+                fence_match
+                and fence_match.group(1)[0] == fence_char
+                and len(fence_match.group(1)) >= fence_len
+                and stripped[len(fence_match.group(1)) :].strip() == ""
+            ):
+                fence_char = ""
+                fence_len = 0
+            continue
+        if fence_match:
+            fence_char = fence_match.group(1)[0]
+            fence_len = len(fence_match.group(1))
+            continue
+        out.append(_INLINE_CODE_STRIP_RE.sub("", raw_line))
+    return out
+
+
+def _split_trailing_page_ref(remainder: str) -> Tuple[str, str]:
+    """解析 wikilink 之后的页码引用（如 （p.48）/ (p.12) / p.8）."""
+    m = _TRAILING_PAGE_RE.match(remainder)
+    if not m:
+        return "", remainder
+    if m.group(1):
+        if m.group(2):
+            page_ref = f"p.{m.group(1)}-p.{m.group(2)}"
+        else:
+            page_ref = f"p.{m.group(1)}"
+    else:
+        page_ref = f"p.{m.group(3)}"
+    return page_ref, remainder[m.end() :]
+
+
+def _extract_typed_links(body: str) -> List[TypedLink]:
+    """解析正文中的语义双链（含结构化关系标签与普通 wikilink）."""
+    typed: List[TypedLink] = []
+    for line in _iter_visible_lines(body):
+        if "[[" not in line:
+            continue
+        line_entries: List[Tuple[int, TypedLink]] = []
+        structured_spans: List[Tuple[int, int]] = []
+
+        for sm in _STRUCTURED_LINK_RE.finditer(line):
+            link_text = sm.group("link")
+            wm = WIKILINK_RE.search(link_text)
+            if not wm:
+                continue
+            target = (wm.group(1) or "").strip()
+            if not target:
+                continue
+            section = (wm.group(2) or "").strip()
+            alias = (wm.group(3) or "").strip()
+            relation = _normalize_relation(sm.group("relation"))
+
+            remainder = line[sm.end() :]
+            page_ref, note_part = _split_trailing_page_ref(remainder)
+            if not page_ref:
+                page_ref = _normalize_page_ref_from_section(section)
+            note = _clean_note_snippet(_NOTE_PREFIX_RE.sub("", note_part))
+
+            link_start = sm.start("link")
+            link_end = sm.end("link")
+            structured_spans.append((link_start, link_end))
+            line_entries.append(
+                (
+                    link_start,
+                    TypedLink(
+                        target=target,
+                        section=section,
+                        alias=alias,
+                        relation=relation,
+                        page_ref=page_ref,
+                        note=note,
+                    ),
+                )
+            )
+
+        rest_without_links = WIKILINK_RE.sub("", line)
+        informative_note = _clean_note_snippet(rest_without_links)
+        full_line_note = (
+            _clean_note_snippet(line) if len(informative_note) >= 2 else ""
+        )
+
+        for wm in WIKILINK_RE.finditer(line):
+            wstart = wm.start()
+            wend = wm.end()
+            if any(wstart >= s and wend <= e for s, e in structured_spans):
+                continue
+            target = (wm.group(1) or "").strip()
+            if not target:
+                continue
+            section = (wm.group(2) or "").strip()
+            alias = (wm.group(3) or "").strip()
+            line_entries.append(
+                (
+                    wstart,
+                    TypedLink(
+                        target=target,
+                        section=section,
+                        alias=alias,
+                        relation="关联",
+                        page_ref=_normalize_page_ref_from_section(section),
+                        note=full_line_note,
+                    ),
+                )
+            )
+
+        line_entries.sort(key=lambda pair: pair[0])
+        typed.extend(link for _, link in line_entries)
+    return typed
+
+
 def _extract_wikilinks(body: str) -> List[str]:
-    stripped = FENCED_CODE_RE.sub("", body)
-    stripped = INLINE_CODE_RE.sub("", stripped)
-    return [m.group(1).strip() for m in WIKILINK_RE.finditer(stripped)]
+    """向后兼容：返回所有 wikilink 的目标文档标题（按出现顺序）."""
+    return [link.target for link in _extract_typed_links(body)]
 
 
 def parse_frontmatter(raw: str) -> Tuple[Dict[str, Any], str]:
@@ -267,6 +504,7 @@ class DocRecord:
     body: str = ""
     meta: Dict[str, Any] = field(default_factory=dict)
     out_links: List[str] = field(default_factory=list)  # raw wikilink targets
+    typed_links: List[TypedLink] = field(default_factory=list)
 
 
 class KnowledgeBaseEngine:
@@ -278,7 +516,7 @@ class KnowledgeBaseEngine:
         self._initialized: bool = False
         self.docs: Dict[str, DocRecord] = {}
         self.lookup_map: Dict[str, str] = {}  # lower(stem|title|alias|rel_path) -> rel_path
-        self.backlinks: Dict[str, List[Dict[str, str]]] = {}
+        self.backlinks: Dict[str, List[Dict[str, Any]]] = {}
         self._fts_conn: Optional[sqlite3.Connection] = None
         self._fts_available: bool = False
         self._init_fts()
@@ -483,7 +721,8 @@ class KnowledgeBaseEngine:
         if isinstance(aliases, str):
             aliases = [aliases]
         updated = str(meta.get("updated", "") or "")
-        out_links = _extract_wikilinks(body)
+        typed_links = _extract_typed_links(body)
+        out_links = [link.target for link in typed_links]
 
         return DocRecord(
             rel_path=rel,
@@ -499,6 +738,7 @@ class KnowledgeBaseEngine:
             body=body,
             meta=meta,
             out_links=out_links,
+            typed_links=typed_links,
         )
 
     def refresh(self) -> bool:
@@ -537,21 +777,38 @@ class KnowledgeBaseEngine:
                     lookup[k] = rel
 
         # 计算反向链接
-        backlinks: Dict[str, List[Dict[str, str]]] = {rel: [] for rel in docs}
+        backlinks: Dict[str, List[Dict[str, Any]]] = {rel: [] for rel in docs}
         for src_rel, rec in docs.items():
-            seen_targets = set()
-            for target_name in rec.out_links:
-                resolved = lookup.get(target_name.lower())
-                if resolved and resolved != src_rel and resolved not in seen_targets:
-                    seen_targets.add(resolved)
-                    backlinks[resolved].append(
-                        {
-                            "path": src_rel,
-                            "title": rec.title,
-                            "scope": rec.scope,
-                            "summary": rec.summary,
-                        }
-                    )
+            seen_keys = set()
+            typed_links = rec.typed_links
+            if not typed_links and rec.out_links:
+                typed_links = [TypedLink(target=t) for t in rec.out_links]
+            for link in typed_links:
+                resolved = lookup.get(link.target.strip().lower())
+                if not resolved or resolved == src_rel:
+                    continue
+                dedup_key = (
+                    src_rel,
+                    link.relation,
+                    link.section,
+                    link.page_ref,
+                )
+                if dedup_key in seen_keys:
+                    continue
+                seen_keys.add(dedup_key)
+                backlinks[resolved].append(
+                    {
+                        "path": src_rel,
+                        "title": rec.title,
+                        "scope": rec.scope,
+                        "section": rec.section,
+                        "summary": rec.summary,
+                        "relation": link.relation,
+                        "targetSection": link.section,
+                        "pageRef": link.page_ref,
+                        "note": link.note,
+                    }
+                )
 
         self.docs = docs
         self.lookup_map = lookup
@@ -562,16 +819,43 @@ class KnowledgeBaseEngine:
         self._write_index_file()
         return True
 
-    def _write_index_file(self) -> None:
-        """自动生成精简版 INDEX.md，供公司大模型两段式全库路由使用."""
+    @staticmethod
+    def _format_index_doc_line(
+        rec: DocRecord,
+        summary_limit: Optional[int] = None,
+        include_meta: bool = True,
+    ) -> str:
+        summary = rec.summary
+        if summary_limit is not None and len(summary) > summary_limit:
+            summary = summary[:summary_limit].rstrip() + "…"
+        alias_str = (
+            f" | 别名: {', '.join(rec.aliases)}"
+            if include_meta and rec.aliases
+            else ""
+        )
+        tag_str = (
+            f" | 标签: {', '.join(rec.tags[:5])}"
+            if include_meta and rec.tags
+            else ""
+        )
+        return f"- `{rec.rel_path}` — **{rec.title}**：{summary}{alias_str}{tag_str}"
+
+    def _render_index_sections(
+        self,
+        records: List[DocRecord],
+        total_count: Optional[int] = None,
+        summary_limit: Optional[int] = None,
+        include_meta: bool = True,
+    ) -> str:
         lines = [
             "# 知识库总索引（自动生成，勿手动修改）",
             "",
-            f"> 文档总数：{len(self.docs)} 篇 | 用于大模型全库问答时精准定位相关笔记。",
+            f"> 文档总数：{len(self.docs) if total_count is None else total_count} 篇 "
+            "| 用于大模型全库问答时精准定位相关笔记。",
             "",
         ]
         grouped: Dict[str, List[DocRecord]] = {}
-        for rec in self.docs.values():
+        for rec in records:
             grouped.setdefault(rec.section, []).append(rec)
 
         section_order = sorted(
@@ -582,14 +866,19 @@ class KnowledgeBaseEngine:
             label = SECTION_META.get(sec, {"label": sec})["label"]
             lines.append(f"## {sec} · {label}")
             for rec in sorted(grouped[sec], key=lambda r: r.rel_path):
-                alias_str = f" | 别名: {', '.join(rec.aliases)}" if rec.aliases else ""
-                tag_str = f" | 标签: {', '.join(rec.tags[:5])}" if rec.tags else ""
                 lines.append(
-                    f"- `{rec.rel_path}` — **{rec.title}**：{rec.summary}{alias_str}{tag_str}"
+                    self._format_index_doc_line(
+                        rec,
+                        summary_limit=summary_limit,
+                        include_meta=include_meta,
+                    )
                 )
             lines.append("")
+        return "\n".join(lines)
 
-        content = "\n".join(lines)
+    def _write_index_file(self) -> None:
+        """自动生成精简版 INDEX.md，供公司大模型两段式全库路由使用."""
+        content = self._render_index_sections(list(self.docs.values()))
         idx_path = self.kb_dir / "INDEX.md"
         if content == self._last_index_text and idx_path.exists():
             return
@@ -784,9 +1073,25 @@ class KnowledgeBaseEngine:
             if not rec:
                 return None
             resolved_out = []
-            for target in rec.out_links:
-                dst = self.lookup_map.get(target.strip().lower())
-                resolved_out.append({"target": target, "path": dst})
+            typed_links = rec.typed_links
+            if not typed_links and rec.out_links:
+                typed_links = [TypedLink(target=t) for t in rec.out_links]
+            for link in typed_links:
+                dst = self.lookup_map.get(link.target.strip().lower())
+                dst_rec = self.docs.get(dst) if dst else None
+                resolved_out.append(
+                    {
+                        "target": link.target,
+                        "path": dst,
+                        "section": link.section,
+                        "relation": link.relation,
+                        "pageRef": link.page_ref,
+                        "note": link.note,
+                        "resolvedTitle": dst_rec.title if dst_rec else "",
+                        "resolvedScope": dst_rec.scope if dst_rec else "",
+                        "resolvedSection": dst_rec.section if dst_rec else "",
+                    }
+                )
             return {
                 "path": rec.rel_path,
                 "stem": rec.stem,
@@ -1119,8 +1424,36 @@ class KnowledgeBaseEngine:
             return body
 
         sections = re.split(r"(?=\n## )", body)
-        if len(sections) <= 1:
-            return body[:budget_chars] + "\n\n...（中间低相关章节已省略）...\n\n"
+        if len(sections) <= 2:
+            alt_sections: List[str] = []
+            page_markers = list(_PAGE_MARKER_LINE_RE.finditer(body))
+            if page_markers:
+                header = body[: page_markers[0].start()]
+                pages: List[str] = []
+                for idx, marker in enumerate(page_markers):
+                    end = (
+                        page_markers[idx + 1].start()
+                        if idx + 1 < len(page_markers)
+                        else len(body)
+                    )
+                    pages.append(body[marker.start() : end])
+                # 每 2 个连续页合并为一个评分块，避免上下文被切碎
+                page_chunks = [header] + [
+                    "".join(pages[i : i + 2]) for i in range(0, len(pages), 2)
+                ]
+                if len(page_chunks) > 2:
+                    alt_sections = page_chunks
+            if len(alt_sections) <= 2 and "\n### " in body:
+                heading_chunks = re.split(r"(?=\n### )", body)
+                if len(heading_chunks) > len(sections) and len(heading_chunks) > 2:
+                    alt_sections = heading_chunks
+            if alt_sections:
+                sections = alt_sections
+            elif len(sections) <= 1:
+                return (
+                    body[:budget_chars]
+                    + "\n\n...（中间低相关章节已省略）...\n\n"
+                )
 
         q_lower = query.strip().lower()
         q_tokens = set(_tokenize(query))
@@ -1154,22 +1487,24 @@ class KnowledgeBaseEngine:
         kept_texts: Dict[int, str] = {}
         used = 0
         omission_marker = "\n\n...（中间低相关章节已省略）...\n\n"
+        marker_len = len(omission_marker)
 
         def _try_add(idx: int, max_share: Optional[int] = None) -> None:
             nonlocal used
             if idx in kept_texts:
                 return
-            remaining = budget_chars - used
+            reserve = marker_len if idx == intro_idx else marker_len * 2
+            remaining = budget_chars - used - reserve
             if remaining < 200:
                 return
             text = sections[idx]
             cap = min(remaining, max_share) if max_share is not None else remaining
             if len(text) <= cap:
                 kept_texts[idx] = text
-                used += len(text)
+                used += len(text) + reserve
             elif cap >= 300:
                 kept_texts[idx] = text[: cap - 20].rstrip() + "\n...（本节过长已略）"
-                used += len(kept_texts[idx])
+                used += len(kept_texts[idx]) + reserve
 
         # 1. 优先保留开头导语（限制最多占总预算 40%，给尾部内部口径与高相关章节留空间）
         _try_add(intro_idx, max_share=max(600, int(budget_chars * 0.4)))
@@ -1433,6 +1768,276 @@ class KnowledgeBaseEngine:
     def _build_snippet(body: str, q_lower: str, radius: int = 70) -> str:
         return KnowledgeBaseEngine._build_clean_snippet(body, q_lower, "", radius=radius)
 
+    def find_anchor_candidates(
+        self, query: str, limit: int = 10, exclude_path: str = ""
+    ) -> List[Dict[str, Any]]:
+        """多书/多来源平衡召回：书籍文献区与公开骨干区配额优先，并附带章节/页码锚点."""
+        if limit <= 0:
+            return []
+        with self._lock:
+            q = query.strip()
+            q_lower = q.lower()
+            q_tokens = set(_tokenize(q)) if q else set()
+            recall_limit = max(limit * 20, min(len(self.docs), 500), 120)
+            hits = self._search_locked(q, limit=recall_limit, scope="all")
+            exclude = (exclude_path or "").strip()
+            if exclude:
+                hits = [h for h in hits if h.get("path") != exclude]
+            if not hits:
+                return []
+
+            ref_quota = max(1, int(limit * 0.5))
+            public_quota = max(1, int(limit * 0.4))
+            refs = [h for h in hits if h["path"].startswith("30-references/")]
+            publics = [h for h in hits if h["path"].startswith("00-public/")]
+            others = [
+                h
+                for h in hits
+                if not h["path"].startswith("30-references/")
+                and not h["path"].startswith("00-public/")
+            ]
+
+            selected: List[Dict[str, Any]] = []
+            selected_paths = set()
+
+            def _take(cands: List[Dict[str, Any]], max_count: int) -> None:
+                taken = 0
+                for hit in cands:
+                    if len(selected) >= limit or taken >= max_count:
+                        break
+                    path = hit["path"]
+                    if path in selected_paths:
+                        continue
+                    selected.append(hit)
+                    selected_paths.add(path)
+                    taken += 1
+
+            _take(refs, ref_quota)
+            _take(publics, public_quota)
+            if len(selected) < limit:
+                _take(others, limit - len(selected))
+            if len(selected) < limit:
+                _take(hits, limit - len(selected))
+
+            ordered_selected = sorted(
+                enumerate(selected),
+                key=lambda pair: (-float(pair[1].get("score", 0.0)), pair[0]),
+            )
+
+            candidates: List[Dict[str, Any]] = []
+            for _, hit in ordered_selected:
+                path = hit["path"]
+                rec = self.docs.get(path)
+                if rec is None:
+                    continue
+
+                headings: List[str] = []
+                seen_headings = set()
+                for raw_line in _iter_visible_lines(rec.body):
+                    hm = re.match(r"^\s{0,3}#{2,3}\s+(.+?)\s*#*\s*$", raw_line)
+                    if not hm:
+                        continue
+                    heading = (
+                        hm.group(1)
+                        .strip()
+                        .replace("**", "")
+                        .replace("__", "")
+                        .replace("`", "")
+                        .strip()
+                    )
+                    if heading and heading not in seen_headings:
+                        seen_headings.add(heading)
+                        headings.append(heading)
+
+                if q and headings:
+                    scored_headings = []
+                    for idx, heading in enumerate(headings):
+                        h_lower = heading.lower()
+                        h_score = 0.0
+                        if q_lower and q_lower in h_lower:
+                            h_score += 20.0
+                        if q_tokens:
+                            h_score += 4.0 * len(q_tokens & set(_tokenize(heading)))
+                        if h_score > 0:
+                            scored_headings.append((h_score, idx, heading))
+                    if scored_headings:
+                        scored_headings.sort(key=lambda item: (-item[0], item[1]))
+                        chosen_headings = scored_headings[:4]
+                        chosen_headings.sort(key=lambda item: item[1])
+                        matched_sections = [item[2] for item in chosen_headings]
+                    else:
+                        matched_sections = headings[:4]
+                else:
+                    matched_sections = headings[:4]
+
+                smart_text = self.smart_excerpt(path, q)
+                if not smart_text:
+                    smart_text = rec.body or ""
+
+                page_refs: List[str] = []
+                page_matches = list(_PAGE_REF_ANY_RE.finditer(smart_text))
+                if page_matches:
+                    page_entries: List[Tuple[float, int, str]] = []
+                    seen_refs = set()
+                    for idx, pm in enumerate(page_matches):
+                        ref = f"p.{int(pm.group(1))}"
+                        if ref in seen_refs:
+                            continue
+                        seen_refs.add(ref)
+                        end = (
+                            page_matches[idx + 1].start()
+                            if idx + 1 < len(page_matches)
+                            else len(smart_text)
+                        )
+                        page_text = smart_text[pm.start() : end]
+                        p_score = 0.0
+                        if q_lower:
+                            p_lower = page_text.lower()
+                            if q_lower in p_lower:
+                                p_score += 20.0
+                            if q_tokens:
+                                p_score += 1.0 * len(
+                                    q_tokens & set(_tokenize(page_text))
+                                )
+                        page_entries.append((p_score, idx, ref))
+                    if q and any(item[0] > 0 for item in page_entries):
+                        ranked_pages = sorted(
+                            [item for item in page_entries if item[0] > 0],
+                            key=lambda item: (-item[0], item[1]),
+                        )[:5]
+                        ranked_pages.sort(key=lambda item: item[1])
+                        page_refs = [item[2] for item in ranked_pages]
+                    else:
+                        page_refs = [item[2] for item in page_entries[:5]]
+
+                if len(smart_text) <= 1200:
+                    excerpt = smart_text.strip()
+                else:
+                    low_text = smart_text.lower()
+                    hit_idx = -1
+                    if q_lower:
+                        hit_idx = low_text.find(q_lower)
+                        if hit_idx == -1:
+                            for term in sorted(
+                                {t for t in re.split(r"\s+", q_lower) if t},
+                                key=len,
+                                reverse=True,
+                            ):
+                                hit_idx = low_text.find(term)
+                                if hit_idx != -1:
+                                    break
+                        if hit_idx == -1:
+                            for tok in sorted(
+                                {t for t in _tokenize(q) if len(t) >= 2},
+                                key=len,
+                                reverse=True,
+                            ):
+                                hit_idx = low_text.find(tok)
+                                if hit_idx != -1:
+                                    break
+                    if hit_idx < 0:
+                        hit_idx = 0
+                    max_excerpt_len = 1100
+                    start = max(0, hit_idx - 300)
+                    end = min(len(smart_text), start + max_excerpt_len)
+                    if end - start < max_excerpt_len:
+                        start = max(0, end - max_excerpt_len)
+                    excerpt = smart_text[start:end].strip()
+                    if start > 0:
+                        excerpt = "…" + excerpt
+                    if end < len(smart_text):
+                        excerpt = excerpt + "…"
+                    if len(excerpt) > 1200:
+                        excerpt = excerpt[:1200]
+                if not excerpt:
+                    excerpt = _clean_note_snippet(
+                        hit.get("snippet") or hit.get("summary") or "", limit=1200
+                    )
+
+                candidates.append(
+                    {
+                        "path": path,
+                        "title": hit.get("title", rec.title),
+                        "scope": hit.get("scope", rec.scope),
+                        "section": hit.get("section", rec.section),
+                        "category": hit.get(
+                            "category", _extract_category(path, rec.section)
+                        ),
+                        "summary": hit.get(
+                            "summary", _clean_markdown_to_text(rec.summary)
+                        ),
+                        "score": hit.get("score", 1.0),
+                        "matchedSections": matched_sections,
+                        "pageRefs": page_refs,
+                        "excerpt": excerpt,
+                    }
+                )
+            return candidates
+
+    def build_compact_router_index(self, query: str, max_chars: int = 16000) -> str:
+        """在预算内构造紧凑路由索引：始终覆盖公开区与全书目录索引，并补充 FTS5 高命中笔记."""
+        with self._lock:
+            full_text = self.get_index_text()
+            if len(full_text) <= max_chars:
+                return full_text
+
+            mandatory: List[DocRecord] = []
+            selected_paths = set()
+            for rec in sorted(self.docs.values(), key=lambda r: r.rel_path):
+                file_name = rec.rel_path.rsplit("/", 1)[-1]
+                if (
+                    rec.rel_path.startswith("00-public/")
+                    or file_name.startswith("00-全书目录")
+                    or file_name.startswith("00-书籍与文献库导引")
+                ):
+                    mandatory.append(rec)
+                    selected_paths.add(rec.rel_path)
+
+            matched: List[DocRecord] = []
+            hits = self._search_locked(
+                query.strip(), limit=max(90, 30 * 3), scope="internal"
+            )
+            allowed_prefixes = (
+                "30-references/",
+                "10-internal/",
+                "20-projects/",
+                "99-inbox/",
+            )
+            for hit in hits:
+                if len(matched) >= 30:
+                    break
+                rel = hit["path"]
+                if rel in selected_paths or not rel.startswith(allowed_prefixes):
+                    continue
+                rec = self.docs.get(rel)
+                if rec is None:
+                    continue
+                matched.append(rec)
+                selected_paths.add(rel)
+
+            text = self._render_index_sections(mandatory + matched)
+            if len(text) <= max_chars:
+                return text
+
+            while matched:
+                matched.pop()
+                text = self._render_index_sections(mandatory + matched)
+                if len(text) <= max_chars:
+                    return text
+
+            for include_meta in (True, False):
+                for summary_limit in (80, 50, 30, 15, 5, 0):
+                    text = self._render_index_sections(
+                        mandatory,
+                        summary_limit=summary_limit,
+                        include_meta=include_meta,
+                    )
+                    if len(text) <= max_chars:
+                        return text
+
+            minimal = "\n".join(f"- `{rec.rel_path}`" for rec in mandatory)
+            return minimal
+
     def get_index_text(self) -> str:
         with self._lock:
             idx_path = self.kb_dir / "INDEX.md"
@@ -1447,20 +2052,37 @@ class KnowledgeBaseEngine:
 
     def _get_graph_locked(self) -> Dict[str, Any]:
         nodes = []
-        edges = []
+        edges: List[Dict[str, Any]] = []
+        edge_relations: Dict[Tuple[str, str], set] = {}
         degree: Dict[str, int] = {rel: 0 for rel in self.docs}
-        seen_edges = set()
 
         for src_rel, rec in self.docs.items():
-            for target_name in rec.out_links:
-                dst_rel = self.resolve_wikilink(target_name)
-                if dst_rel and dst_rel != src_rel:
-                    edge_key = (src_rel, dst_rel)
-                    if edge_key not in seen_edges:
-                        seen_edges.add(edge_key)
-                        edges.append({"source": src_rel, "target": dst_rel})
-                        degree[src_rel] = degree.get(src_rel, 0) + 1
-                        degree[dst_rel] = degree.get(dst_rel, 0) + 1
+            typed_links = rec.typed_links
+            if not typed_links and rec.out_links:
+                typed_links = [TypedLink(target=t) for t in rec.out_links]
+            for link in typed_links:
+                dst_rel = self.lookup_map.get(link.target.strip().lower())
+                if not dst_rel or dst_rel == src_rel:
+                    continue
+                edge_key = (src_rel, dst_rel)
+                if edge_key not in edge_relations:
+                    edge_relations[edge_key] = set()
+                    edges.append(
+                        {
+                            "source": src_rel,
+                            "target": dst_rel,
+                            "relations": [],
+                        }
+                    )
+                    degree[src_rel] = degree.get(src_rel, 0) + 1
+                    degree[dst_rel] = degree.get(dst_rel, 0) + 1
+                relation = str(link.relation or "").strip()
+                if relation:
+                    edge_relations[edge_key].add(relation)
+
+        for edge in edges:
+            edge_key = (edge["source"], edge["target"])
+            edge["relations"] = sorted(edge_relations.get(edge_key, set()))
 
         for rel, rec in self.docs.items():
             parts = rel.split("/")

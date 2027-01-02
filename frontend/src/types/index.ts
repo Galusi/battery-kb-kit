@@ -3,6 +3,7 @@ export type ThemeMode = 'light' | 'dark';
 export type ChatMode = 'kb' | 'doc';
 export type SearchScope = 'all' | 'public' | 'internal';
 export type DocScope = 'public' | 'internal';
+export type GraphFilterScope = 'all' | 'public' | 'internal' | 'references';
 
 export interface HealthInfo {
   ok: boolean;
@@ -47,6 +48,13 @@ export interface TreeResponse {
 export interface DocOutLink {
   target: string;
   path: string | null;
+  section?: string;
+  relation?: string;
+  pageRef?: string;
+  note?: string;
+  resolvedTitle?: string;
+  resolvedScope?: DocScope;
+  resolvedSection?: string;
 }
 
 export interface BacklinkItem {
@@ -54,6 +62,11 @@ export interface BacklinkItem {
   title: string;
   scope: DocScope;
   summary: string;
+  section?: string;
+  relation?: string;
+  targetSection?: string;
+  pageRef?: string;
+  note?: string;
 }
 
 export interface DocDetail {
@@ -106,6 +119,7 @@ export interface GraphNode {
 export interface GraphEdge {
   source: string;
   target: string;
+  relations?: string[];
 }
 
 export interface GraphData {

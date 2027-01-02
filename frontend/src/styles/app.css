@@ -2755,3 +2755,151 @@ html[data-theme='dark'] .kb-floating-window {
   color: var(--kb-text-muted);
   flex-shrink: 0;
 }
+
+/* ==========================================================================
+   Semantic Links, PDF Page Anchors & Relation Badges
+   ========================================================================== */
+
+blockquote.kb-page-anchor {
+  margin: 1.05em 0 0.55em;
+  padding: 4px 12px;
+  border-left: 3px solid #8b5cf6;
+  background: rgba(139, 92, 246, 0.08);
+  border-radius: 0 7px 7px 0;
+  color: var(--kb-text-secondary);
+  scroll-margin-top: 18px;
+}
+
+blockquote.kb-page-anchor p {
+  margin: 0;
+  font-size: 0.9em;
+  line-height: 1.6;
+}
+
+blockquote.kb-page-anchor strong {
+  color: #7c3aed;
+  font-weight: 650;
+}
+
+:root[data-theme='dark'] blockquote.kb-page-anchor {
+  border-left-color: #a78bfa;
+  background: rgba(139, 92, 246, 0.16);
+  color: var(--kb-text-secondary);
+}
+
+:root[data-theme='dark'] blockquote.kb-page-anchor strong {
+  color: #c4b5fd;
+}
+
+.kb-backlinks-header-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.kb-backlinks-header-row .kb-backlinks-heading {
+  margin-bottom: 0;
+}
+
+.kb-backlinks-filter-bar {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.kb-backlink-filter-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--kb-border);
+  background: var(--kb-surface);
+  color: var(--kb-text-secondary);
+  font-size: 11.5px;
+  line-height: 1.5;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
+}
+
+.kb-backlink-filter-pill:hover {
+  border-color: var(--kb-accent);
+  color: var(--kb-accent);
+}
+
+.kb-backlink-filter-pill.active {
+  border-color: var(--kb-accent);
+  background: var(--kb-accent-soft);
+  color: var(--kb-accent);
+  font-weight: 600;
+}
+
+.kb-backlink-filter-count {
+  font-size: 10.5px;
+  opacity: 0.8;
+}
+
+.kb-backlink-card-top {
+  justify-content: flex-start;
+}
+
+.kb-backlink-card-top .kb-backlink-card-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.kb-backlink-card-top .ant-tag {
+  margin-inline-end: 0;
+  flex-shrink: 0;
+}
+
+.kb-backlink-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 6px;
+}
+
+.kb-backlink-meta-row .ant-tag {
+  margin-inline-end: 0;
+  font-size: 11px;
+  line-height: 18px;
+  padding-inline: 6px;
+}
+
+.kb-backlink-anchor-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--kb-surface-2);
+  border: 1px solid var(--kb-border);
+  color: var(--kb-text-secondary);
+  font-size: 11px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  line-height: 1.5;
+}
+
+.kb-legend-dot.references {
+  background: #8b5cf6;
+}
+
+.kb-graph-hover-relations {
+  margin-top: 6px;
+  padding-top: 5px;
+  border-top: 1px dashed var(--kb-border);
+  font-size: 11.5px;
+  font-weight: 500;
+  color: #7c3aed;
+  line-height: 1.5;
+  word-break: break-word;
+}
+
+:root[data-theme='dark'] .kb-graph-hover-relations {
+  color: #c4b5fd;
+}

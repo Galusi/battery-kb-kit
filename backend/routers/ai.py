@@ -74,6 +74,41 @@ def _build_internal_kb_catalog(max_chars: int = 2500) -> str:
     return "\n".join(lines)
 
 
+ANALYSIS_OR_MAPPING_CUES = (
+    "分析",
+    "总结",
+    "整理",
+    "精读",
+    "论文",
+    "文章",
+    "关联",
+    "映射",
+    "对照",
+    "原书",
+    "教材",
+    "书籍",
+    "印证",
+    "反驳",
+    "修正",
+    "对比",
+    "归档",
+    "入库",
+    "拆解",
+)
+
+
+def _is_mapping_or_analysis_turn(
+    question: str, attachments: List[Dict[str, str]]
+) -> bool:
+    """判断当前轮是否属于文献映射/内容分析场景，以便自动补充权威书籍与论文锚点."""
+    if attachments:
+        return True
+    q = (question or "").strip()
+    if len(q) >= 260:
+        return True
+    return any(cue in q for cue in ANALYSIS_OR_MAPPING_CUES)
+
+
 class _KbActionStreamFilter:
     """流式无闪烁剥离 <kb_action>...</kb_action> 标签并安全解析结构化写入提议."""
 
@@ -409,7 +444,7 @@ async def api_chat_stream(req: ChatStreamRequest) -> StreamingResponse:
                 selected_paths = await async_route_relevant_docs(
                     cfg=cfg,
                     question=retrieval_query,
-                    index_text=KB.get_index_text(),
+                    index_text=KB.build_compact_router_index(retrieval_query, max_chars=16000),
                     valid_paths=list(KB.docs.keys()),
                     fallback_paths=fallback_paths,
                     max_docs=5,
@@ -418,9 +453,42 @@ async def api_chat_stream(req: ChatStreamRequest) -> StreamingResponse:
                 if not selected_paths and current_path in KB.docs:
                     selected_paths = [current_path]
 
+            if mode != "doc" and _is_mapping_or_analysis_turn(question, attachments_clean):
+                anchor_candidates = KB.find_anchor_candidates(
+                    retrieval_query,
+                    limit=6,
+                    exclude_path=current_path if mode == "doc" else "",
+                )
+                anchor_paths: List[str] = []
+                for cand in anchor_candidates or []:
+                    if isinstance(cand, dict):
+                        cand_path = str(cand.get("path") or cand.get("rel_path") or "").strip()
+                    else:
+                        cand_path = str(cand or "").strip()
+                    if cand_path and cand_path in KB.docs and cand_path not in anchor_paths:
+                        anchor_paths.append(cand_path)
+                prioritized_anchor_paths = (
+                    [p for p in anchor_paths if p.startswith("30-references/")]
+                    + [p for p in anchor_paths if p.startswith("00-public/")]
+                    + [
+                        p
+                        for p in anchor_paths
+                        if not p.startswith(("30-references/", "00-public/"))
+                    ]
+                )
+                max_total = 7
+                merged_paths: List[str] = []
+                for p in list(selected_paths) + prioritized_anchor_paths:
+                    if p and p not in merged_paths:
+                        merged_paths.append(p)
+                    if len(merged_paths) >= max_total:
+                        break
+                selected_paths = merged_paths
+
             sources_meta: List[Dict[str, str]] = []
             context_blocks: List[str] = []
             total_chars = 0
+            excerpt_query = retrieval_query[:1200] if mode != "doc" else question
 
             for p in selected_paths:
                 rec = KB.docs.get(p)
@@ -437,9 +505,14 @@ async def api_chat_stream(req: ChatStreamRequest) -> StreamingResponse:
                 if remaining_budget < 800:
                     continue
                 doc_budget = min(SMART_EXCERPT_BUDGET, remaining_budget)
-                excerpt = KB.smart_excerpt(p, question, budget_chars=doc_budget)
+                excerpt = KB.smart_excerpt(p, excerpt_query, budget_chars=doc_budget)
                 total_chars += len(excerpt)
-                scope_label = "内部业务" if rec.scope == "internal" else "公开机理"
+                if rec.section == "30-references":
+                    scope_label = "书籍/文献锚点"
+                elif rec.scope == "internal":
+                    scope_label = "内部业务"
+                else:
+                    scope_label = "公开机理"
                 context_blocks.append(
                     f"=== 来源文档：{rec.title}（路径：{rec.rel_path}，属性：{scope_label}）===\n{excerpt}"
                 )
@@ -452,7 +525,11 @@ async def api_chat_stream(req: ChatStreamRequest) -> StreamingResponse:
                 "请严格遵循以下规则回答问题：\n"
                 "1. 优先依据下方提供的【知识库参考文档】作答；若引用了文档中的结论、公式或内部口径，请在文中使用 `[[文档标题]]` 格式标注出处。\n"
                 "2. 明确区分「公开电化学/工程原理」与「内部业务口径」；若文档中没有内部具体数值，请诚实说明“知识库暂未记录内部口径，可在对应文档的内部补充区补全”，严禁编造内部数据。\n"
-                "3. 回答结构清晰、直击工程要点，必要时使用 Markdown 表格或公式。"
+                "3. 回答结构清晰、直击工程要点，必要时使用 Markdown 表格或公式。\n"
+                "4. 当用户分享文章/论文/附件，或要求分析、整理、对比工程内容时，主动将其核心论点与检索到的权威书籍章节（`30-references/`）、公开机理文档（`00-public/`）及已有论文交叉核对映射：\n"
+                "   - **库内已核验锚点**：必须来自下方检索到的真实文档，使用 `[[文档标题#小节]]` 或 `[[文档标题#p.N]]` 标注（其中 `p.N` 必须逐字来自检索文本），并用关系标签标明 `[印证]` / `[补充拓展]` / `[修正/反例]` / `[工程落地]` / `[对比]` / `[引用参数]`；\n"
+                "   - **外部未入库文献线索**：若需提及库外经典书籍或论文，只作为线索列出，严禁编造其章节号或页码。\n"
+                "   普通简短的日常/概念问答保持简洁，无需强行套用映射流程。"
             )
             if enable_kb_write:
                 internal_catalog = _build_internal_kb_catalog(max_chars=2500)
@@ -473,7 +550,11 @@ async def api_chat_stream(req: ChatStreamRequest) -> StreamingResponse:
                     "   - `99-inbox`：一时难以归类的临时想法或零散碎片。\n"
                     "4. 优先对比下方【现有内部笔记目录】：若主题契合已有内部笔记，优先使用 `\"type\": \"append\"` 增量追加到该 `path`；"
                     "若是全新课题或业务模块则使用 `\"type\": \"create\"`。\n"
-                    "5. 严禁针对 `00-public/` 公开原理区发起任何写入提议。\n\n"
+                    "5. 严禁针对 `00-public/` 公开原理区发起任何写入提议。\n"
+                    "6. 当归档文章、论文、读书笔记或实验记录时，请在 `content` 末尾附加 `## 权威知识映射` 小节，并严格使用统一 Markdown 条目语法：\n"
+                    "   `- **[关系标签]** [[目标文档标题#小节或p.N|可选显示名]]（p.N）：一句话说明映射依据。`\n"
+                    "   其中关系标签取 `[印证]` / `[补充拓展]` / `[修正/反例]` / `[工程落地]` / `[对比]` / `[引用参数]`，`p.N` 必须与检索文本逐字一致。\n"
+                    "   仅当该文章高度依赖某本尚未入库的经典书籍/论文时，可在回答末尾额外附带第二个 `<kb_action>`，提议在 `30-references/` 新建一个轻量锚点占位卡片（anchor stub）。\n\n"
                     f"【现有内部笔记目录】\n{internal_catalog}"
                 )
 

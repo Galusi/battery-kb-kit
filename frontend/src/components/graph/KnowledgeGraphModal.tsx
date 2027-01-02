@@ -6,7 +6,7 @@ import { select } from 'd3-selection';
 import { zoom, zoomIdentity } from 'd3-zoom';
 import { LocateFixed, Search } from 'lucide-react';
 import { fetchGraph } from '../../api/client';
-import type { GraphData, GraphNode, SearchScope } from '../../types';
+import type { GraphData, GraphFilterScope, GraphNode } from '../../types';
 
 interface KnowledgeGraphModalProps {
   open: boolean;
@@ -28,6 +28,7 @@ interface SimNode extends GraphNode {
 interface SimLink {
   source: string | SimNode;
   target: string | SimNode;
+  relations?: string[];
 }
 
 export const KnowledgeGraphModal: React.FC<KnowledgeGraphModalProps> = ({
@@ -39,7 +40,7 @@ export const KnowledgeGraphModal: React.FC<KnowledgeGraphModalProps> = ({
 }) => {
   const [graphData, setGraphData] = useState<GraphData | null>(null);
   const [loading, setLoading] = useState(false);
-  const [scope, setScope] = useState<SearchScope>('all');
+  const [scope, setScope] = useState<GraphFilterScope>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [hoveredNode, setHoveredNode] = useState<GraphNode | null>(null);
 
@@ -68,17 +69,53 @@ export const KnowledgeGraphModal: React.FC<KnowledgeGraphModalProps> = ({
 
   const filteredData = useMemo(() => {
     if (!graphData) return { nodes: [] as SimNode[], links: [] as SimLink[] };
-    const keptNodes = graphData.nodes.filter((n) => scope === 'all' || n.scope === scope);
+    const keptNodes = graphData.nodes.filter((n) => {
+      if (scope === 'all') return true;
+      if (scope === 'references') return n.section === '30-references';
+      if (scope === 'public') return n.scope === 'public';
+      return n.scope === 'internal' && n.section !== '30-references';
+    });
     const idSet = new Set(keptNodes.map((n) => n.id));
     const links: SimLink[] = graphData.edges
       .filter((e) => idSet.has(e.source) && idSet.has(e.target))
-      .map((e) => ({ source: e.source, target: e.target }));
+      .map((e) => ({ source: e.source, target: e.target, relations: e.relations }));
     const nodes: SimNode[] = keptNodes.map((n) => ({ ...n }));
     return {
       nodes,
       links,
     };
   }, [graphData, scope]);
+
+  const nodeRelationSummary = useMemo(() => {
+    const relationCounts = new Map<string, Map<string, number>>();
+    const record = (nodeId: string, relation: string) => {
+      let counts = relationCounts.get(nodeId);
+      if (!counts) {
+        counts = new Map<string, number>();
+        relationCounts.set(nodeId, counts);
+      }
+      counts.set(relation, (counts.get(relation) || 0) + 1);
+    };
+    for (const edge of graphData?.edges || []) {
+      for (const relation of edge.relations || []) {
+        const cleaned = relation.trim();
+        if (!cleaned) continue;
+        record(edge.source, cleaned);
+        record(edge.target, cleaned);
+      }
+    }
+    const summary = new Map<string, string>();
+    for (const [nodeId, counts] of relationCounts) {
+      const typed = Array.from(counts.entries()).filter(([relation]) => relation !== '关联');
+      if (typed.length === 0) continue;
+      const ordered = typed.sort((a, b) => b[1] - a[1]);
+      summary.set(
+        nodeId,
+        ordered.map(([relation, count]) => `${relation} ×${count}`).join(' · ')
+      );
+    }
+    return summary;
+  }, [graphData]);
 
   useEffect(() => {
     if (!open || !svgRef.current || !containerRef.current) return;
@@ -123,6 +160,7 @@ export const KnowledgeGraphModal: React.FC<KnowledgeGraphModalProps> = ({
     const getRadius = (d: SimNode) => Math.min(18, Math.max(6, 6 + Math.sqrt(d.degree || 0) * 2.6));
     const getColor = (d: SimNode) => {
       if (d.id === currentDocPath) return '#f59e0b';
+      if (d.section === '30-references') return '#8b5cf6';
       if (d.scope === 'internal') return '#10b981';
       return '#3b82f6';
     };
@@ -304,11 +342,12 @@ export const KnowledgeGraphModal: React.FC<KnowledgeGraphModalProps> = ({
         <Segmented
           size="small"
           value={scope}
-          onChange={(v) => setScope(v as SearchScope)}
+          onChange={(v) => setScope(v as GraphFilterScope)}
           options={[
             { label: '全部笔记', value: 'all' },
             { label: '公开机理', value: 'public' },
             { label: '内部业务', value: 'internal' },
+            { label: '书籍文献', value: 'references' },
           ]}
         />
         <div className="kb-graph-toolbar-right">
@@ -346,6 +385,9 @@ export const KnowledgeGraphModal: React.FC<KnowledgeGraphModalProps> = ({
           <span className="kb-legend-item">
             <i className="kb-legend-dot internal" /> 内部业务
           </span>
+          <span className="kb-legend-item">
+            <i className="kb-legend-dot references" /> 书籍文献
+          </span>
           {currentDocPath ? (
             <span className="kb-legend-item">
               <i className="kb-legend-dot current" /> 当前阅读
@@ -358,6 +400,11 @@ export const KnowledgeGraphModal: React.FC<KnowledgeGraphModalProps> = ({
             <div className="kb-graph-hover-title">{hoveredNode.title}</div>
             {hoveredNode.summary ? (
               <div className="kb-graph-hover-summary">{hoveredNode.summary}</div>
+            ) : null}
+            {nodeRelationSummary.get(hoveredNode.id) ? (
+              <div className="kb-graph-hover-relations">
+                {nodeRelationSummary.get(hoveredNode.id)}
+              </div>
             ) : null}
             <div className="kb-graph-hover-meta">
               关联度 {hoveredNode.degree} · 点击节点打开文档

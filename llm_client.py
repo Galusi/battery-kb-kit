@@ -60,12 +60,14 @@ def _build_router_messages(
     system_prompt = (
         "你是电芯与动力电池知识库的检索路由器。请根据用户问题，从下方知识库总索引中"
         f"挑选最相关的 1 到 {max_docs} 篇文档路径。\n"
+        "说明：索引可能包含与问题相关的书籍章节、论文与公开文档（book chapters / papers / public docs），"
+        "请优先定位其中与问题最匹配的精确文档路径。\n"
         "严格要求：\n"
         "1. 只返回 JSON 数组，数组元素必须是索引中出现过的精确相对路径字符串，例如 "
         '["00-public/04-测试验证与BMS参数体系/BMS核心交互参数体系全解.md"]。\n'
         "2. 不要输出任何解释、代码块标记或额外文字。"
     )
-    user_prompt = f"【用户问题】\n{question}\n\n【知识库总索引】\n{index_text[:18000]}"
+    user_prompt = f"【用户问题】\n{question}\n\n【知识库总索引】\n{index_text[:20000]}"
     return [
         {"role": "system", "content": system_prompt},
         {"role": "user", "content": user_prompt},

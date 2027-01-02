@@ -126,6 +126,19 @@ const INTERNAL_FOLDERS = [
   { label: '99-inbox（收件箱 / 碎片）', value: '99-inbox' },
 ];
 
+const BACKLINK_RELATION_COLORS: Record<string, string> = {
+  印证: 'green',
+  补充拓展: 'blue',
+  '修正/反例': 'volcano',
+  工程落地: 'cyan',
+  对比: 'purple',
+  引用参数: 'gold',
+  关联: 'default',
+};
+
+const getRelationColor = (relation?: string) =>
+  (relation && BACKLINK_RELATION_COLORS[relation]) || 'default';
+
 export const KbWorkspace: React.FC<KbWorkspaceProps> = ({
   tree,
   activeDoc,
@@ -175,6 +188,7 @@ export const KbWorkspace: React.FC<KbWorkspaceProps> = ({
   const [isEditing, setIsEditing] = useState(false);
   const [isDirty, setIsDirty] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [backlinkFilter, setBacklinkFilter] = useState<string>('全部');
   const editorRef = useRef<VditorEditorHandle | null>(null);
   const readerScrollRef = useRef<HTMLDivElement | null>(null);
   const tocRailRef = useRef<HTMLElement | null>(null);
@@ -216,6 +230,7 @@ export const KbWorkspace: React.FC<KbWorkspaceProps> = ({
     setIsEditing(false);
     setIsDirty(false);
     setSelectionPill(null);
+    setBacklinkFilter('全部');
     if (pendingAnchorRef.current) return;
     if (readerScrollRef.current) readerScrollRef.current.scrollTop = 0;
     if (tocRailRef.current) tocRailRef.current.scrollTop = 0;
@@ -229,11 +244,17 @@ export const KbWorkspace: React.FC<KbWorkspaceProps> = ({
   // Scroll to section anchor when navigating via [[Doc#Section]]
   useEffect(() => {
     if (!pendingSectionAnchor || !activeDoc || isEditing) return;
+    const trimmedAnchor = pendingSectionAnchor.trim();
+    const pageMatch = /^p[-.]?\s*(\d+)$/i.exec(trimmedAnchor);
     const slug = slugifyHeading(pendingSectionAnchor);
     const timer = window.setTimeout(() => {
       const container = readerScrollRef.current;
       if (!container) return;
+      const pageEl = pageMatch
+        ? container.querySelector(`[id="p-${pageMatch[1]}"]`)
+        : null;
       const targetEl =
+        pageEl ||
         container.querySelector(`[id="${CSS.escape(slug)}"]`) ||
         Array.from(container.querySelectorAll('h1,h2,h3,h4')).find((el) =>
           (el.textContent || '').toLowerCase().includes(pendingSectionAnchor.toLowerCase())
@@ -252,6 +273,25 @@ export const KbWorkspace: React.FC<KbWorkspaceProps> = ({
     () => (activeDoc && !isEditing ? extractTocHeadings(activeDoc.body) : []),
     [activeDoc, isEditing]
   );
+
+  const backlinkRelationTypes = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const bl of activeDoc?.backlinks || []) {
+      if (!bl.relation) continue;
+      counts.set(bl.relation, (counts.get(bl.relation) || 0) + 1);
+    }
+    return Array.from(counts.entries()).map(([relation, count]) => ({ relation, count }));
+  }, [activeDoc?.backlinks]);
+
+  const showBacklinkFilter =
+    backlinkRelationTypes.length >= 2 ||
+    backlinkRelationTypes.some((item) => item.relation !== '关联');
+
+  const filteredBacklinks = useMemo(() => {
+    const list = activeDoc?.backlinks || [];
+    if (backlinkFilter === '全部') return list;
+    return list.filter((bl) => bl.relation === backlinkFilter);
+  }, [activeDoc?.backlinks, backlinkFilter]);
 
   // Guard document navigation if unsaved edits exist
   const guardedSelectDoc = useCallback(
@@ -739,35 +779,117 @@ export const KbWorkspace: React.FC<KbWorkspaceProps> = ({
 
                     {/* Backlinks section */}
                     <section className="kb-backlinks-section">
-                      <div className="kb-backlinks-heading">
-                        <Link2 size={14} />
-                        <span>反向链接（{activeDoc.backlinks.length}）</span>
+                      <div className="kb-backlinks-header-row">
+                        <div className="kb-backlinks-heading">
+                          <Link2 size={14} />
+                          <span>反向链接（{activeDoc.backlinks.length}）</span>
+                        </div>
+                        {showBacklinkFilter ? (
+                          <div className="kb-backlinks-filter-bar">
+                            <button
+                              type="button"
+                              className={`kb-backlink-filter-pill ${
+                                backlinkFilter === '全部' ? 'active' : ''
+                              }`}
+                              onClick={() => setBacklinkFilter('全部')}
+                            >
+                              <span>全部</span>
+                              <span className="kb-backlink-filter-count">
+                                {activeDoc.backlinks.length}
+                              </span>
+                            </button>
+                            {backlinkRelationTypes.map(({ relation, count }) => (
+                              <button
+                                key={relation}
+                                type="button"
+                                className={`kb-backlink-filter-pill ${
+                                  backlinkFilter === relation ? 'active' : ''
+                                }`}
+                                onClick={() => setBacklinkFilter(relation)}
+                              >
+                                <span>{relation}</span>
+                                <span className="kb-backlink-filter-count">{count}</span>
+                              </button>
+                            ))}
+                          </div>
+                        ) : null}
                       </div>
                       {activeDoc.backlinks.length === 0 ? (
                         <div className="kb-backlinks-empty">暂无其他笔记引用本篇文档</div>
+                      ) : filteredBacklinks.length === 0 ? (
+                        <div className="kb-backlinks-empty">该关系类型下暂无反向链接</div>
                       ) : (
                         <div className="kb-backlinks-grid">
-                          {activeDoc.backlinks.map((bl) => (
-                            <button
-                              key={bl.path}
-                              type="button"
-                              className="kb-backlink-card"
-                              onClick={() => guardedSelectDoc(bl.path)}
-                            >
-                              <div className="kb-backlink-card-top">
-                                <span className="kb-backlink-card-title">{bl.title}</span>
-                                <Tag
-                                  bordered={false}
-                                  color={bl.scope === 'internal' ? 'cyan' : 'blue'}
-                                >
-                                  {bl.scope === 'internal' ? '内部' : '公开'}
-                                </Tag>
-                              </div>
-                              {bl.summary ? (
-                                <div className="kb-backlink-card-summary">{bl.summary}</div>
-                              ) : null}
-                            </button>
-                          ))}
+                          {filteredBacklinks.map((bl, idx) => {
+                            const isReference = bl.section === '30-references';
+                            const scopeLabel = isReference
+                              ? '书籍文献'
+                              : bl.scope === 'internal'
+                                ? '内部'
+                                : '公开';
+                            const scopeColor = isReference
+                              ? 'purple'
+                              : bl.scope === 'internal'
+                                ? 'cyan'
+                                : 'blue';
+                            const excerpt = bl.note || bl.summary;
+                            return (
+                              <button
+                                key={`${bl.path}-${bl.relation || ''}-${bl.targetSection || ''}-${bl.pageRef || ''}-${idx}`}
+                                type="button"
+                                className="kb-backlink-card"
+                                onClick={() => guardedSelectDoc(bl.path)}
+                              >
+                                <div className="kb-backlink-card-top">
+                                  {bl.relation &&
+                                  (bl.relation !== '关联' || backlinkFilter !== '全部') ? (
+                                    <Tag
+                                      bordered={false}
+                                      color={getRelationColor(bl.relation)}
+                                      className="kb-backlink-relation-tag"
+                                    >
+                                      {bl.relation}
+                                    </Tag>
+                                  ) : null}
+                                  <span className="kb-backlink-card-title">{bl.title}</span>
+                                </div>
+                                <div className="kb-backlink-meta-row">
+                                  <Tag bordered={false} color={scopeColor}>
+                                    {scopeLabel}
+                                  </Tag>
+                                  {bl.targetSection &&
+                                  !/^p[-.]?\s*\d+$/i.test(bl.targetSection.trim()) ? (
+                                    <span
+                                      className="kb-backlink-anchor-chip"
+                                      title={`定位到本篇小节：${bl.targetSection}`}
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        scrollToHeading(slugifyHeading(bl.targetSection || ''));
+                                      }}
+                                    >
+                                      §{bl.targetSection}
+                                    </span>
+                                  ) : null}
+                                  {bl.pageRef ? (
+                                    <span
+                                      className="kb-backlink-anchor-chip"
+                                      title={`定位到本篇页码：${bl.pageRef}`}
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        const pm = /^p[-.]?\s*(\d+)/i.exec(bl.pageRef || '');
+                                        if (pm) scrollToHeading(`p-${pm[1]}`);
+                                      }}
+                                    >
+                                      {bl.pageRef}
+                                    </span>
+                                  ) : null}
+                                </div>
+                                {excerpt ? (
+                                  <div className="kb-backlink-card-summary">{excerpt}</div>
+                                ) : null}
+                              </button>
+                            );
+                          })}
                         </div>
                       )}
                     </section>

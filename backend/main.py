@@ -1,4 +1,4 @@
-"""CELL·KB v2.0 FastAPI 主应用：本地安全中间件、API 路由、图片资产与静态前端服务."""
+"""CELL·KB v2.4 FastAPI 主应用：本地安全中间件、API 路由、图片资产与静态前端服务."""
 
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ mimetypes.add_type("image/svg+xml", ".svg")
 LOCAL_ORIGIN_HOSTS = frozenset({"127.0.0.1", "localhost"})
 WRITE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
-app = FastAPI(title="CELL·KB API", version="2.3.0")
+app = FastAPI(title="CELL·KB API", version="2.4.0")
 
 
 @app.exception_handler(StarletteHTTPException)

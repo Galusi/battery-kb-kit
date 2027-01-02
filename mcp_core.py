@@ -18,7 +18,7 @@ WRITABLE_ROOTS = ("10-internal/", "20-projects/", "30-references/", "99-inbox/")
 
 SERVER_INFO = {
     "name": "cell-kb-mcp",
-    "version": "2.0.0",
+    "version": "2.4.0",
 }
 
 TOOLS_SCHEMA: List[Dict[str, Any]] = [
@@ -195,6 +195,32 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
             "additionalProperties": False,
         },
     },
+    {
+        "name": "kb_find_anchors",
+        "description": (
+            "查找可引用的权威锚点候选：本地书籍章节（30-references/）、公开机理文档（00-public/）与既有论文，"
+            "返回匹配小标题、p.N 页码引用、摘录片段，以及可直接使用的 [[标题#小节]] / [[标题#p.N]] 双链提示。"
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {
+                    "type": "string",
+                    "description": "待核验/映射的论点、概念、参数或文献内容关键词",
+                },
+                "limit": {
+                    "type": "integer",
+                    "description": "最多返回条数（默认 8，最大 20）",
+                },
+                "exclude_path": {
+                    "type": "string",
+                    "description": "可选，排除的文档相对路径（如当前正在伴读的文档）",
+                },
+            },
+            "required": ["query"],
+            "additionalProperties": False,
+        },
+    },
 ]
 
 
@@ -214,6 +240,155 @@ def _text_result(text: str, is_error: bool = False) -> Dict[str, Any]:
     if is_error:
         res["isError"] = True
     return res
+
+
+def _format_page_ref(raw: Any) -> str:
+    s = str(raw or "").strip()
+    if not s:
+        return ""
+    if s.lower().startswith("p.") or s.lower().startswith("p"):
+        if s.lower().startswith("p."):
+            return f"p.{s[2:].strip()}"
+        if s[1:].strip().isdigit():
+            return f"p.{s[1:].strip()}"
+    if s.isdigit():
+        return f"p.{s}"
+    return s
+
+
+def _anchor_field(entry: Dict[str, Any], keys: Tuple[str, ...]) -> str:
+    for key in keys:
+        val = entry.get(key)
+        if val is not None and str(val).strip():
+            return str(val).strip()
+    return ""
+
+
+def _format_anchor_links(entry: Dict[str, Any], title: str, heading: str, page_ref: str) -> List[str]:
+    links: List[str] = []
+    raw_links = (
+        entry.get("linkHints")
+        or entry.get("link_hints")
+        or entry.get("links")
+        or entry.get("wikilink")
+        or entry.get("wikilinks")
+        or entry.get("link")
+    )
+    if isinstance(raw_links, list):
+        for item in raw_links:
+            s = str(item or "").strip()
+            if s and s not in links:
+                links.append(s)
+    elif isinstance(raw_links, str) and raw_links.strip():
+        links.append(raw_links.strip())
+
+    if title:
+        if heading:
+            hint = f"[[{title}#{heading}]]"
+            if hint not in links:
+                links.append(hint)
+        if page_ref:
+            hint = f"[[{title}#{page_ref}]]"
+            if hint not in links:
+                links.append(hint)
+        if not heading and not page_ref:
+            hint = f"[[{title}]]"
+            if hint not in links:
+                links.append(hint)
+    return links
+
+
+def _format_anchor_entry(entry: Any, index: int) -> str:
+    if not isinstance(entry, dict):
+        return f"{index}. {str(entry)}"
+    path = _anchor_field(entry, ("path", "rel_path", "relPath"))
+    title = _anchor_field(entry, ("title", "doc_title", "name"))
+    if not title and path:
+        title = path.rsplit("/", 1)[-1].removesuffix(".md")
+    matched_sections_raw = entry.get("matchedSections") or entry.get("matched_sections")
+    matched_sections = (
+        [str(s).lstrip("#").strip() for s in matched_sections_raw if str(s or "").strip()]
+        if isinstance(matched_sections_raw, list)
+        else []
+    )
+    heading = _anchor_field(
+        entry,
+        (
+            "heading",
+            "matchedHeading",
+            "matched_heading",
+            "headingTitle",
+            "heading_title",
+            "sectionTitle",
+            "section_title",
+            "targetSection",
+            "subsection",
+            "matchHeading",
+            "match_heading",
+        ),
+    ).lstrip("#").strip()
+    if not heading and matched_sections:
+        heading = matched_sections[0]
+
+    page_refs_raw = entry.get("pageRefs") or entry.get("page_refs")
+    page_refs = (
+        [_format_page_ref(p) for p in page_refs_raw if _format_page_ref(p)]
+        if isinstance(page_refs_raw, list)
+        else []
+    )
+    page_raw = _anchor_field(
+        entry,
+        (
+            "page",
+            "pageRef",
+            "page_ref",
+            "pageNum",
+            "page_num",
+            "matchedPage",
+            "matched_page",
+            "p",
+        ),
+    )
+    page_ref = _format_page_ref(page_raw) or (page_refs[0] if page_refs else "")
+
+    anchor_raw = _anchor_field(entry, ("anchor", "anchorTarget", "anchor_target"))
+    if anchor_raw:
+        if anchor_raw.startswith("#") and not heading:
+            heading = anchor_raw[1:].strip()
+        elif not page_ref and (anchor_raw.lower().startswith("p.") or anchor_raw.isdigit()):
+            page_ref = _format_page_ref(anchor_raw)
+
+    snippet = _anchor_field(
+        entry, ("snippet", "excerpt", "quote", "matchedText", "matched_text", "text", "summary")
+    )
+    snippet = " ".join(snippet.split())
+    if len(snippet) > 220:
+        snippet = snippet[:219].rstrip() + "…"
+
+    match_type = _anchor_field(
+        entry, ("matchType", "match_type", "reason", "kind", "matchLabel", "match_label")
+    )
+    link_hints = _format_anchor_links(entry, title, heading, page_ref)
+
+    lines = [f"{index}. **{title}** (`{path}`)"]
+    meta_parts: List[str] = []
+    if matched_sections:
+        meta_parts.append("匹配小节：" + " / ".join(matched_sections[:3]))
+    elif heading:
+        meta_parts.append(f"匹配小节：{heading}")
+    if page_refs:
+        meta_parts.append("页码：" + "、".join(page_refs[:4]))
+    elif page_ref:
+        meta_parts.append(f"页码：{page_ref}")
+    if match_type:
+        meta_parts.append(f"匹配方式：{match_type}")
+    if meta_parts:
+        lines.append("   - " + " | ".join(meta_parts))
+    if link_hints:
+        lines.append("   - 链接提示：" + "、".join(f"`{h}`" for h in link_hints))
+    if snippet:
+        lines.append(f"   - 摘录：{snippet}")
+    return "\n".join(lines)
 
 
 def _execute_tool(kb: KnowledgeBaseEngine, name: str, args: Dict[str, Any]) -> Dict[str, Any]:
@@ -252,13 +427,83 @@ def _execute_tool(kb: KnowledgeBaseEngine, name: str, args: Dict[str, Any]) -> D
             return _text_result(f"未找到文档：{raw_path}", is_error=True)
         bl_lines = ""
         if doc["backlinks"]:
-            bl_items = "\n".join(f"- [[{b['title']}]] (`{b['path']}`)" for b in doc["backlinks"])
+            bl_parts: List[str] = []
+            for b in doc["backlinks"]:
+                line = f"- [[{b['title']}]] (`{b['path']}`)"
+                relation = str(b.get("relation") or "").strip()
+                if relation:
+                    line += f" [{relation}]"
+                target_section = str(b.get("targetSection") or "").strip()
+                if target_section:
+                    line += f" #{target_section.lstrip('#').strip()}"
+                page_ref = _format_page_ref(b.get("pageRef"))
+                if page_ref:
+                    line += f" （{page_ref}）"
+                note = str(b.get("note") or "").strip()
+                if note:
+                    line += f" — {note}"
+                bl_parts.append(line)
+            bl_items = "\n".join(bl_parts)
             bl_lines = f"\n\n---\n### 反向链接（引用了本文的笔记）\n{bl_items}"
         header = (
             f"<!-- path: {doc['path']} | scope: {doc['scope']} | updated: {doc['updated']} "
             f"| historyCount: {doc.get('historyCount', 0)} -->\n"
         )
         return _text_result(header + doc["raw"] + bl_lines)
+
+    if name == "kb_find_anchors":
+        q = str(args.get("query") or "").strip()
+        try:
+            limit = int(args.get("limit") or 8)
+        except (TypeError, ValueError):
+            limit = 8
+        limit = max(1, min(limit, 20))
+        exclude_path = str(args.get("exclude_path") or "").strip()
+        anchors = kb.find_anchor_candidates(q, limit=limit, exclude_path=exclude_path)
+        if not anchors:
+            return _text_result(
+                f"未找到与「{q}」相关的权威书籍章节、公开机理文档或既有论文锚点候选。"
+            )
+
+        book_entries: List[Any] = []
+        public_entries: List[Any] = []
+        other_entries: List[Any] = []
+        for entry in anchors:
+            entry_path = ""
+            if isinstance(entry, dict):
+                entry_path = str(
+                    entry.get("path") or entry.get("rel_path") or entry.get("relPath") or ""
+                ).strip()
+            else:
+                entry_path = str(entry or "").strip()
+            if entry_path.startswith("30-references/"):
+                book_entries.append(entry)
+            elif entry_path.startswith("00-public/"):
+                public_entries.append(entry)
+            else:
+                other_entries.append(entry)
+
+        lines = [f"为「{q}」找到 {len(anchors)} 条权威锚点候选（可直接用链接提示标注引用）：\n"]
+        idx = 1
+        if book_entries:
+            lines.append("### 一、权威书籍/文献锚点（30-references/）")
+            for entry in book_entries:
+                lines.append(_format_anchor_entry(entry, idx))
+                idx += 1
+            lines.append("")
+        if public_entries:
+            lines.append("### 二、公开机理文档锚点（00-public/）")
+            for entry in public_entries:
+                lines.append(_format_anchor_entry(entry, idx))
+                idx += 1
+            lines.append("")
+        if other_entries:
+            lines.append("### 三、既有论文与其他文档锚点")
+            for entry in other_entries:
+                lines.append(_format_anchor_entry(entry, idx))
+                idx += 1
+            lines.append("")
+        return _text_result("\n".join(lines).rstrip())
 
     if name == "kb_create_note":
         folder = str(args.get("folder") or "10-internal").strip().strip("/")
@@ -378,7 +623,8 @@ def handle_mcp_message(
                 "capabilities": {"tools": {"listChanged": False}},
                 "serverInfo": SERVER_INFO,
                 "instructions": (
-                    "CELL·KB v2 电芯研发知识库 MCP：优先调用 kb_get_index 或 kb_search 定位文档再 kb_read_doc；"
+                    "CELL·KB v2.4 电芯研发知识库 MCP：优先调用 kb_get_index 或 kb_search 定位文档再 kb_read_doc；"
+                    "需要核验书籍章节/页码锚点时调用 kb_find_anchors；"
                     "沉淀内部业务结论或踩坑口径时，请写入 10-internal / 20-projects / 30-references / 99-inbox（优先用 kb_append_section 增量追加，支持 kb_rename_note 自动重构双链与 kb_list_history 查看快照）。"
                 ),
             }

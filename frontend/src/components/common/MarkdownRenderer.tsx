@@ -180,6 +180,20 @@ const CALLOUT_LABELS: Record<string, { label: string; kind: 'info' | 'tip' | 'wa
 };
 
 function renderCalloutBlockquote(children: React.ReactNode): React.ReactNode {
+  const plainText = extractPlainText(children).trim();
+  const pageMatch = /^\[p\.\s*(\d+)\]/i.exec(plainText);
+  if (pageMatch) {
+    const pageNum = pageMatch[1];
+    return (
+      <blockquote
+        id={`p-${pageNum}`}
+        className="kb-page-anchor"
+        data-page={pageNum}
+      >
+        {children}
+      </blockquote>
+    );
+  }
   const arr = React.Children.toArray(children);
   const firstIdx = arr.findIndex((c) => React.isValidElement(c));
   if (firstIdx === -1) return <blockquote>{children}</blockquote>;

@@ -114,7 +114,7 @@ class CoreApiTestCase(unittest.TestCase):
         self.assertEqual(resp.status_code, 200)
         data = resp.json()
         self.assertTrue(data["ok"])
-        self.assertEqual(data["version"], "2.0.0")
+        self.assertEqual(data["version"], "2.4.0")
         self.assertEqual(data["docs"], 0)  # 全新临时 KB 尚无任何文档
         self.assertIn("llmConfigured", data)
         self.assertIn("llmModel", data)
